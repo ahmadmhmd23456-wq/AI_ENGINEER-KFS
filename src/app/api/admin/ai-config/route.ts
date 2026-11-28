@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireAdmin } from "@/lib/auth-guard";
+import { NO_STORE_HEADERS, requireAdmin } from "@/lib/auth-guard";
 import {
   getAiLlmConfigSummary,
   saveAiLlmConfig,
@@ -40,16 +40,20 @@ export async function GET() {
       getTeachingStyleGuide(),
       getLectureSyncStats(),
     ]);
-    return NextResponse.json({
-      success: true,
-      config: summary,
-      teachingStyle,
-      ...stats,
-    });
-  } catch (err: any) {
     return NextResponse.json(
-      { error: err?.message || "فشل قراءة إعدادات الذكاء الاصطناعي" },
-      { status: 500 }
+      {
+        success: true,
+        config: summary,
+        teachingStyle,
+        ...stats,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
+  } catch (err: any) {
+    console.error("AI Config GET Error:", err?.message || err);
+    return NextResponse.json(
+      { error: "فشل قراءة إعدادات الذكاء الاصطناعي" },
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }
@@ -120,11 +124,15 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({ error: "إجراء غير معروف" }, { status: 400 });
-  } catch (err: any) {
     return NextResponse.json(
-      { error: err?.message || "حدث خطأ أثناء تحديث إعدادات الذكاء الاصطناعي" },
-      { status: 500 }
+      { error: "إجراء غير معروف" },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  } catch (err: any) {
+    console.error("AI Config POST Error:", err?.message || err);
+    return NextResponse.json(
+      { error: "حدث خطأ أثناء تحديث إعدادات الذكاء الاصطناعي" },
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }

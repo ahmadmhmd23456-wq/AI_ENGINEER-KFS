@@ -1,39 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
 
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ subjectId: string }> }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
-    const userRole = (session?.user as any)?.role;
+    const { error, user: authUser } = await requireAuth();
+    if (error || !authUser) return error!;
 
-    if (!userId) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
-
-    const dbUser = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { status: true },
-    });
-    if (dbUser?.status === "LOCKED") {
+    const { subjectId } = await params;
+    if (!subjectId || typeof subjectId !== "string") {
       return NextResponse.json(
-        { error: "ACCOUNT_LOCKED" },
-        { status: 403 }
+        { error: "معرف المادة غير صالح" },
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
-    const { subjectId } = await params;
+    const isAdmin = authUser.role === "ADMIN";
 
-    // 1. التحقق من شراء المادة
-    if (userRole !== "ADMIN") {
+    // 1. التحقق من شراء المادة (أو وجود محتوى مجاني مسموح؟ صفحة المادة محصورة بالمشتركين فقط)
+    if (!isAdmin) {
       const purchase = await prisma.purchase.findFirst({
         where: {
-          userId,
+          userId: authUser.id,
           subjectId,
           status: "COMPLETED",
         },
@@ -41,44 +32,108 @@ export async function GET(
 
       if (!purchase) {
         return NextResponse.json(
-          { error: "هذا الكورس مغلق، يتطلب تفعيل الاشتراك يدوياً من قِبل م/ أحمد" },
-          { status: 403 }
+          { error: "هذا الكورس مغلق، يتطلب تفعيل الاشتراك يدوياً من قِبل الإدارة" },
+          { status: 403, headers: NO_STORE_HEADERS }
         );
       }
     }
 
-    // 2. جلب تفاصيل المادة ومحتوياتها
+    const now = new Date();
+
+    // 2. جلب تفاصيل المادة ومحتوياتها بدون كشف الروابط الخام أو المعرفات الخارجية
     const subject = await prisma.subject.findUnique({
       where: { id: subjectId },
-      include: {
-        academicLevel: true,
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        description: true,
+        imageUrl: true,
+        price: true,
+        term: true,
+        department: true,
+        isActive: true,
+        academicLevel: {
+          select: { id: true, name: true, slug: true },
+        },
         lessons: {
-          where: userRole === "ADMIN" ? {} : { isPublished: true },
+          where: isAdmin
+            ? {}
+            : {
+                isPublished: true,
+                OR: [{ publishAt: null }, { publishAt: { lte: now } }],
+              },
           orderBy: { order: "asc" },
-          include: {
-            videos: { orderBy: { order: "asc" } },
-            files: { orderBy: { order: "asc" } },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            order: true,
+            publishAt: true,
+            videos: {
+              orderBy: { order: "asc" },
+              select: {
+                id: true,
+                title: true,
+                durationSeconds: true,
+                order: true,
+                isPreviewFree: true,
+              },
+            },
+            files: {
+              orderBy: { order: "asc" },
+              select: {
+                id: true,
+                title: true,
+                fileSize: true,
+                fileType: true,
+                order: true,
+                isPreviewFree: true,
+              },
+            },
           },
         },
         exams: {
-          where: userRole === "ADMIN" ? {} : { isPublished: true },
+          where: isAdmin ? {} : { isPublished: true },
           orderBy: { createdAt: "desc" },
-          include: {
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            durationMinutes: true,
+            totalMarks: true,
+            passMarks: true,
+            questionsToSelect: true,
+            windowStartTime: true,
+            windowEndTime: true,
             attempts: {
-              where: { userId },
+              where: { userId: authUser.id },
+              select: {
+                id: true,
+                score: true,
+                isPassed: true,
+                status: true,
+                submittedAt: true,
+              },
             },
           },
         },
       },
     });
 
-    if (!subject) {
-      return NextResponse.json({ error: "المادة غير موجودة" }, { status: 404 });
+    if (!subject || (!isAdmin && !subject.isActive)) {
+      return NextResponse.json(
+        { error: "المادة غير موجودة أو غير متاحة" },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
     }
 
-    return NextResponse.json(subject);
+    return NextResponse.json(subject, { headers: NO_STORE_HEADERS });
   } catch (error) {
     console.error("Subject Content GET Error:", error);
-    return NextResponse.json({ error: "فشل تحميل محتوى المادة" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل تحميل محتوى المادة" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

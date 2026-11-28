@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireAdmin } from "@/lib/auth-guard";
+import { NO_STORE_HEADERS, requireAdmin } from "@/lib/auth-guard";
 
 export async function GET() {
   try {
@@ -8,10 +8,15 @@ export async function GET() {
     if (error) return error;
 
     const count = await prisma.user.count({
-      where: { status: "LOCKED" },
+      where: {
+        OR: [
+          { status: "LOCKED" },
+          { devices: { some: { isApproved: false } } },
+        ],
+      },
     });
-    return NextResponse.json({ count });
-  } catch (err) {
-    return NextResponse.json({ count: 0 });
+    return NextResponse.json({ count }, { headers: NO_STORE_HEADERS });
+  } catch {
+    return NextResponse.json({ count: 0 }, { headers: NO_STORE_HEADERS });
   }
 }

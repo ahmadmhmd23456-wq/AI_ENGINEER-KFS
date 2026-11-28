@@ -1,5 +1,7 @@
 import prisma from "./prisma";
 import { sendWhatsAppAlertToAdmin } from "./whatsapp";
+import { deriveServerDeviceBinding } from "./device-trust";
+import { recordAuditEvent } from "./audit";
 
 export interface SecurityCheckInput {
   email: string;
@@ -34,7 +36,7 @@ export async function verifyLoginSecurity(input: SecurityCheckInput): Promise<Se
     },
   });
 
-  // 2. إذا كان الحساب غير موجود بالبريد، لكن تم تمرير رقم هاتف: نفحص هل الرقم مرتبط بحساب Google آخر؟
+  // 2. إذا كان الحساب غير موجود بالبريد، لكن تم تمرير رقم هاتف: نفحص هل الرقم مرتبط بحساب آخر؟
   if (!user && phone) {
     const existingUserWithPhone = await prisma.user.findUnique({
       where: { phone },
@@ -42,20 +44,20 @@ export async function verifyLoginSecurity(input: SecurityCheckInput): Promise<Se
     });
 
     if (existingUserWithPhone) {
-      // ⚠️ خرق أمني خطير: شخص يحاول استخدام نفس رقم الهاتف مع حساب Google مختلف!
-      await lockAccountAndAlertAdmin({
-        user: existingUserWithPhone,
-        reason: "محاولة دخول بنفس رقم الهاتف المسجل من حساب Google مختلف!",
+      await recordAuditEvent({
+        userId: existingUserWithPhone.id,
+        action: "PHONE_EMAIL_CONFLICT",
         attemptedEmail: email,
-        attemptedFingerprint: deviceFingerprint,
+        attemptedPhone: phone,
         ipAddress,
         userAgent,
+        reason: "محاولة ربط رقم هاتف مسجل مسبقاً ببريد إلكتروني مختلف",
       });
 
       return {
         allowed: false,
-        isLocked: true,
-        reason: "تم إيقاف الحساب فوراً بسبب محاولة ربط برقم مسجل بحساب Google آخر.",
+        isLocked: false,
+        reason: "تعذر إتمام الربط؛ رقم الهاتف مسجل مسبقاً. يرجى تسجيل الدخول بحسابك الأساسي.",
       };
     }
   }
@@ -101,37 +103,53 @@ export async function verifyLoginSecurity(input: SecurityCheckInput): Promise<Se
     };
   }
 
-  // 5. فحص بصمة الجهاز (Device Fingerprint) للطالب
-  const approvedDevice = user.devices.find((d) => d.deviceFingerprint === deviceFingerprint);
+  // 5. فحص بصمة الجهاز المرتبطة بالخادم للطالب (بدون قفل دائم تلقائي)
+  const serverBoundFp = deriveServerDeviceBinding(deviceFingerprint, userAgent);
+  const matchingDevice = user.devices.find(
+    (d) =>
+      d.deviceFingerprint === serverBoundFp ||
+      d.deviceFingerprint === deviceFingerprint
+  );
 
-  if (!approvedDevice) {
-    // الجهاز غير مسجل للطالب
+  if (!matchingDevice || !matchingDevice.isApproved) {
     const approvedDevicesCount = user.devices.filter((d) => d.isApproved).length;
 
-    // إذا تجاوز الحد الأقصى للأجهزة المصرح بها (الافتراضي: جهاز واحد)
     if (approvedDevicesCount >= user.maxAllowedDevices) {
-      // ⚠️ خرق أمني: محاولة دخول من جهاز جديد غير مصرح
-      await lockAccountAndAlertAdmin({
-        user,
-        reason: `محاولة دخول من جهاز جديد غير مصرح به (${deviceName || userAgent.substring(0, 30)}) تجاوز الحد الأقصى المسموح (${user.maxAllowedDevices}).`,
+      if (!matchingDevice) {
+        await prisma.deviceSession.create({
+          data: {
+            userId: user.id,
+            deviceFingerprint: serverBoundFp,
+            deviceName: deviceName || "جهاز جديد بانتظار التحقق",
+            ipAddress,
+            userAgent,
+            isApproved: false,
+            lastActiveAt: new Date(),
+          },
+        });
+      }
+
+      await recordAuditEvent({
+        userId: user.id,
+        action: "NEW_DEVICE_CHALLENGE",
         attemptedEmail: email,
-        attemptedFingerprint: deviceFingerprint,
+        attemptedDeviceModel: deviceName || userAgent.substring(0, 60),
         ipAddress,
         userAgent,
+        reason: `محاولة دخول من جهاز جديد غير معتمد (${deviceName || userAgent.substring(0, 40)}) - مطلوب تحدي تحقق بدون قفل دائم.`,
       });
 
       return {
         allowed: false,
-        isLocked: true,
-        reason: "تم قفل الحساب: تم رصد محاولة دخول من جهاز جديد غير مصرح به.",
+        isLocked: false,
+        reason: "تم رصد تسجيل دخول من جهاز جديد. يرجى تأكيد الجهاز برمز التحقق أو مراجعة الإدارة.",
         user,
       };
     } else {
-      // تسجيل الجهاز الجديد إذا كان الحساب في مرحلة الإعداد أو لم يتجاوز الحد
       await prisma.deviceSession.create({
         data: {
           userId: user.id,
-          deviceFingerprint,
+          deviceFingerprint: serverBoundFp,
           deviceName: deviceName || "متصفح الويب",
           ipAddress,
           userAgent,
@@ -143,7 +161,7 @@ export async function verifyLoginSecurity(input: SecurityCheckInput): Promise<Se
   } else {
     // تحديث وقت آخر نشاط للجهاز
     await prisma.deviceSession.update({
-      where: { id: approvedDevice.id },
+      where: { id: matchingDevice.id },
       data: {
         lastActiveAt: new Date(),
         ipAddress,

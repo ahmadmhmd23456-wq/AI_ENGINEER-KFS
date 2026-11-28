@@ -95,15 +95,17 @@ export function generateVideoEmbedUrl(provider: string, videoId: string): string
   }
 
   if (provider === "DIRECT") {
-    return videoId;
+    try {
+      const parsed = new URL(videoId);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed.toString();
+      }
+    } catch {}
+    throw new Error("INVALID_DIRECT_VIDEO_URL");
   }
 
-  // افتراضياً: Bunny Stream الموقّع
-  try {
-    return generateBunnySignedUrl(videoId, 7200);
-  } catch {
-    return videoId;
-  }
+  // افتراضياً: Bunny Stream الموقّع قصير المدة (30 دقيقة)
+  return generateBunnySignedUrl(videoId, 1800);
 }
 
 /**

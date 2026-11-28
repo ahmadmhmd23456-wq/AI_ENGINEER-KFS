@@ -2,6 +2,7 @@
 
 import React, { useMemo } from "react";
 import katex from "katex";
+import "katex/dist/katex.min.css";
 
 interface LatexRendererProps {
   content: string | number | null | undefined;
@@ -49,6 +50,8 @@ export default function LatexRenderer({
         const html = katex.renderToString(text.trim(), {
           displayMode: block,
           throwOnError: false,
+          trust: false,
+          maxExpand: 1000,
         });
         return (
           <span
@@ -99,6 +102,8 @@ export default function LatexRenderer({
         const html = katex.renderToString(mathCode, {
           displayMode: isDisplay,
           throwOnError: false,
+          trust: false,
+          maxExpand: 1000,
         });
 
         parts.push(

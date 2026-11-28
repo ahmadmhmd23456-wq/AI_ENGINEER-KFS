@@ -1,25 +1,39 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
 import { finalizeAndGradeAttempt, getExamAttemptReview } from "@/lib/exam-engine";
 import prisma from "@/lib/prisma";
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
+    const { error, user: authUser } = await requireAuth();
+    if (error || !authUser) return error!;
 
-    if (!userId) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
+    const body = await req.json().catch(() => ({}));
+    const attemptId = typeof body?.attemptId === "string" ? body.attemptId.trim() : "";
+    const violationReason = body?.violationReason;
+
+    if (!attemptId) {
+      return NextResponse.json(
+        { error: "معرف المحاولة مطلوب" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
     }
 
-    const { attemptId, answers, violationReason, isTimedOut } = await req.json();
+    const sanitizedAnswers: Record<string, string> | undefined =
+      body?.answers && typeof body.answers === "object" && !Array.isArray(body.answers)
+        ? Object.fromEntries(
+            Object.entries(body.answers)
+              .filter(([k, v]) => typeof k === "string" && typeof v === "string")
+              .map(([k, v]) => [k, String(v).slice(0, 500)])
+          )
+        : undefined;
 
+    // التصحيح وتحديد انتهاء الوقت يتم حصراً على السيرفر
     const result = await finalizeAndGradeAttempt(
       attemptId,
-      userId,
-      Boolean(isTimedOut),
-      answers,
+      authUser.id,
+      false,
+      sanitizedAnswers,
       Boolean(violationReason)
     );
 
@@ -28,11 +42,11 @@ export async function POST(req: NextRequest) {
         req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
         req.headers.get("x-real-ip") ||
         "unknown";
-      const userAgent = req.headers.get("user-agent") || "unknown";
+      const userAgent = (req.headers.get("user-agent") || "unknown").slice(0, 300);
       await prisma.auditLog
         .create({
           data: {
-            userId,
+            userId: authUser.id,
             action: "EXAM_AUTO_SUBMIT",
             ipAddress,
             userAgent,
@@ -42,17 +56,23 @@ export async function POST(req: NextRequest) {
         .catch(() => {});
     }
 
-    const review = await getExamAttemptReview(attemptId, userId);
+    const review = await getExamAttemptReview(attemptId, authUser.id);
 
-    return NextResponse.json({
-      success: true,
-      score: result.score,
-      isPassed: result.isPassed,
-      submittedAt: result.submittedAt,
-      review,
-    });
-  } catch (error: any) {
+    return NextResponse.json(
+      {
+        success: true,
+        score: result.score,
+        isPassed: result.isPassed,
+        submittedAt: result.submittedAt,
+        review,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
+  } catch (error) {
     console.error("Submit Exam Error:", error);
-    return NextResponse.json({ error: error.message || "فشل تسليم الامتحان" }, { status: 400 });
+    return NextResponse.json(
+      { error: "فشل تسليم الامتحان" },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
   }
 }

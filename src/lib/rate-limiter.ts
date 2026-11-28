@@ -1,9 +1,10 @@
+import crypto from "crypto";
+
 /**
- * نظام حماية تسجيل الدخول ومكافحة هجمات القوة الغاشمة (Brute Force & Rate Limiter)
- * - مراقبة عدد المحاولات الفاشلة حسب عنوان الـ IP وحساب المستخدم.
- * - تطبيق تأخير تدريجي (Progressive Delay / Exponential Backoff).
- * - حظر مؤقت عند السلوك المشبوه (5 محاولات فاشلة = حظر مؤقت 15 دقيقة).
- * - تفعيل اختبار التحقق (Verification Challenge / Captcha) بعد 3 محاولات فاشلة.
+ * نظام حماية موحد ومكافحة هجمات القوة الغاشمة والإغراق (Brute Force & Rate Limiter)
+ * - يدعم نوافذ زمنية مرنة حسب المسار (دخول، تسجيل، OTP، استعادة كلمة المرور، دفع، ذكاء اصطناعي، رسائل).
+ * - يطبق تأخيراً تدريجياً (Progressive Delay) وحظراً مؤقتاً دون حظر دائم من محاولة واحدة.
+ * - لا يضع أي بيانات حساسة داخل ترويسات X-RateLimit.
  */
 
 interface AttemptRecord {
@@ -13,31 +14,119 @@ interface AttemptRecord {
   lockedUntil?: number;
 }
 
-// تخزين محلي سريع للمحاولات مع تنظيف دوري
-const ipAttempts = new Map<string, AttemptRecord>();
-const accountAttempts = new Map<string, AttemptRecord>();
+const stores = new Map<string, Map<string, AttemptRecord>>();
 
-// حدود الأمان
-const MAX_FAILED_ATTEMPTS = 5; // أقصى عدد محاولات قبل الحظر المؤقت
-const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // مدة الحظر المؤقت: 15 دقيقة
-const CAPTCHA_THRESHOLD = 3; // عدد المحاولات قبل فرض اختبار التحقق
-const WINDOW_DURATION_MS = 15 * 60 * 1000; // نافذة المراقبة: 15 دقيقة
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 دقيقة
+const CAPTCHA_THRESHOLD = 3;
+const WINDOW_DURATION_MS = 15 * 60 * 1000;
 
-// تنظيف دوري للذاكرة كل 10 دقائق
+function getStore(bucket: string): Map<string, AttemptRecord> {
+  let store = stores.get(bucket);
+  if (!store) {
+    store = new Map<string, AttemptRecord>();
+    stores.set(bucket, store);
+  }
+  return store;
+}
+
 if (typeof setInterval !== "undefined") {
-  setInterval(() => {
+  const timer = setInterval(() => {
     const now = Date.now();
-    for (const [key, record] of ipAttempts.entries()) {
-      if (now - record.lastAttemptAt > WINDOW_DURATION_MS && (!record.lockedUntil || now > record.lockedUntil)) {
-        ipAttempts.delete(key);
-      }
-    }
-    for (const [key, record] of accountAttempts.entries()) {
-      if (now - record.lastAttemptAt > WINDOW_DURATION_MS && (!record.lockedUntil || now > record.lockedUntil)) {
-        accountAttempts.delete(key);
+    for (const store of stores.values()) {
+      for (const [key, record] of store.entries()) {
+        if (
+          now - record.lastAttemptAt > 60 * 60 * 1000 &&
+          (!record.lockedUntil || now > record.lockedUntil)
+        ) {
+          store.delete(key);
+        }
       }
     }
   }, 10 * 60 * 1000);
+  if (typeof timer.unref === "function") {
+    timer.unref();
+  }
+}
+
+export interface RateLimitConsumeResult {
+  allowed: boolean;
+  limit: number;
+  remaining: number;
+  retryAfterSeconds: number;
+}
+
+export function consumeRateLimit(params: {
+  bucket: string;
+  key: string;
+  maxRequests: number;
+  windowMs: number;
+  blockDurationMs?: number;
+}): RateLimitConsumeResult {
+  const { bucket, key, maxRequests, windowMs, blockDurationMs } = params;
+  const now = Date.now();
+  const cleanKey = (key || "anonymous").toLowerCase().trim();
+  const store = getStore(bucket);
+  let record = store.get(cleanKey);
+
+  if (record?.lockedUntil) {
+    if (now < record.lockedUntil) {
+      return {
+        allowed: false,
+        limit: maxRequests,
+        remaining: 0,
+        retryAfterSeconds: Math.max(1, Math.ceil((record.lockedUntil - now) / 1000)),
+      };
+    }
+    record = undefined;
+    store.delete(cleanKey);
+  }
+
+  if (!record || now - record.firstAttemptAt > windowMs) {
+    record = { count: 1, firstAttemptAt: now, lastAttemptAt: now };
+    store.set(cleanKey, record);
+    return {
+      allowed: true,
+      limit: maxRequests,
+      remaining: Math.max(0, maxRequests - 1),
+      retryAfterSeconds: 0,
+    };
+  }
+
+  record.count += 1;
+  record.lastAttemptAt = now;
+
+  if (record.count > maxRequests) {
+    const lockDuration = blockDurationMs ?? windowMs;
+    record.lockedUntil = now + lockDuration;
+    store.set(cleanKey, record);
+    return {
+      allowed: false,
+      limit: maxRequests,
+      remaining: 0,
+      retryAfterSeconds: Math.max(1, Math.ceil(lockDuration / 1000)),
+    };
+  }
+
+  store.set(cleanKey, record);
+  return {
+    allowed: true,
+    limit: maxRequests,
+    remaining: Math.max(0, maxRequests - record.count),
+    retryAfterSeconds: 0,
+  };
+}
+
+export function buildRateLimitHeaders(res: RateLimitConsumeResult): Record<string, string> {
+  const headers: Record<string, string> = {
+    "X-RateLimit-Limit": String(res.limit),
+    "X-RateLimit-Remaining": String(res.remaining),
+    "Cache-Control": "private, no-store",
+  };
+  if (!res.allowed && res.retryAfterSeconds > 0) {
+    headers["Retry-After"] = String(res.retryAfterSeconds);
+  }
+  return headers;
 }
 
 export interface RateLimitStatus {
@@ -48,35 +137,30 @@ export interface RateLimitStatus {
   remainingAttempts: number;
 }
 
-/**
- * فحص حالة الـ Rate Limit قبل معالجة طلب الدخول
- */
 export function checkLoginRateLimit(identifier: string, ip: string): RateLimitStatus {
   const now = Date.now();
   const cleanId = identifier.toLowerCase().trim();
   const cleanIp = ip.trim();
+  const ipAttempts = getStore("login_ip");
+  const accountAttempts = getStore("login_account");
 
   const ipRecord = ipAttempts.get(cleanIp);
   const accountRecord = accountAttempts.get(cleanId);
 
-  // 1. فحص الحظر المؤقت للـ IP
   if (ipRecord?.lockedUntil && now < ipRecord.lockedUntil) {
-    const waitSeconds = Math.ceil((ipRecord.lockedUntil - now) / 1000);
     return {
       isBlocked: true,
-      waitSeconds,
+      waitSeconds: Math.ceil((ipRecord.lockedUntil - now) / 1000),
       requiresCaptcha: true,
       failedCount: ipRecord.count,
       remainingAttempts: 0,
     };
   }
 
-  // 2. فحص الحظر المؤقت للحساب
   if (accountRecord?.lockedUntil && now < accountRecord.lockedUntil) {
-    const waitSeconds = Math.ceil((accountRecord.lockedUntil - now) / 1000);
     return {
       isBlocked: true,
-      waitSeconds,
+      waitSeconds: Math.ceil((accountRecord.lockedUntil - now) / 1000),
       requiresCaptcha: true,
       failedCount: accountRecord.count,
       remainingAttempts: 0,
@@ -84,41 +168,42 @@ export function checkLoginRateLimit(identifier: string, ip: string): RateLimitSt
   }
 
   const currentCount = Math.max(ipRecord?.count || 0, accountRecord?.count || 0);
-  const requiresCaptcha = currentCount >= CAPTCHA_THRESHOLD;
-  const remainingAttempts = Math.max(0, MAX_FAILED_ATTEMPTS - currentCount);
-
   return {
     isBlocked: false,
-    requiresCaptcha,
+    requiresCaptcha: currentCount >= CAPTCHA_THRESHOLD,
     failedCount: currentCount,
-    remainingAttempts,
+    remainingAttempts: Math.max(0, MAX_FAILED_ATTEMPTS - currentCount),
   };
 }
 
-/**
- * تسجيل محاولة دخول فاشلة وتطبيق التأخير التدريجي والحظر إذا لزم الأمر
- */
-export async function recordFailedLogin(identifier: string, ip: string): Promise<{ delayMs: number; isNowLocked: boolean; waitSeconds?: number }> {
+export async function recordFailedLogin(
+  identifier: string,
+  ip: string
+): Promise<{ delayMs: number; isNowLocked: boolean; waitSeconds?: number }> {
   const now = Date.now();
   const cleanId = identifier.toLowerCase().trim();
   const cleanIp = ip.trim();
+  const ipAttempts = getStore("login_ip");
+  const accountAttempts = getStore("login_account");
 
-  // تحديث سجل الـ IP
-  const currentIpRecord = ipAttempts.get(cleanIp) || { count: 0, firstAttemptAt: now, lastAttemptAt: now };
-  currentIpRecord.count += 1;
-  currentIpRecord.lastAttemptAt = now;
+  const ipPrev = ipAttempts.get(cleanIp);
+  const accPrev = accountAttempts.get(cleanId);
 
-  // تحديث سجل الحساب
-  const currentAccRecord = accountAttempts.get(cleanId) || { count: 0, firstAttemptAt: now, lastAttemptAt: now };
-  currentAccRecord.count += 1;
-  currentAccRecord.lastAttemptAt = now;
+  const currentIpRecord =
+    ipPrev && now - ipPrev.firstAttemptAt <= WINDOW_DURATION_MS
+      ? { ...ipPrev, count: ipPrev.count + 1, lastAttemptAt: now }
+      : { count: 1, firstAttemptAt: now, lastAttemptAt: now };
+
+  const currentAccRecord =
+    accPrev && now - accPrev.firstAttemptAt <= WINDOW_DURATION_MS
+      ? { ...accPrev, count: accPrev.count + 1, lastAttemptAt: now }
+      : { count: 1, firstAttemptAt: now, lastAttemptAt: now };
 
   const totalCount = Math.max(currentIpRecord.count, currentAccRecord.count);
 
   let isNowLocked = false;
   let waitSeconds: number | undefined;
 
-  // إذا تجاوز الحد الأقصى للمحاولات الفاشلة: تطبيق الحظر المؤقت
   if (totalCount >= MAX_FAILED_ATTEMPTS) {
     const lockTime = now + LOCKOUT_DURATION_MS;
     currentIpRecord.lockedUntil = lockTime;
@@ -130,33 +215,34 @@ export async function recordFailedLogin(identifier: string, ip: string): Promise
   ipAttempts.set(cleanIp, currentIpRecord);
   accountAttempts.set(cleanId, currentAccRecord);
 
-  // تطبيق تأخير تدريجي (Progressive Delay)
-  // محاولة 1: 500ms، محاولة 2: 1000ms، محاولة 3: 2000ms، محاولة 4: 4000ms
-  const delayMs = Math.min(500 * Math.pow(2, Math.max(0, totalCount - 1)), 4000);
+  // تأخير تدريجي فقط أثناء المحاولات قبل القفل المؤقت
+  const delayMs = Math.min(400 * Math.pow(2, Math.max(0, totalCount - 1)), 2500);
   await new Promise((resolve) => setTimeout(resolve, delayMs));
 
   return { delayMs, isNowLocked, waitSeconds };
 }
 
-/**
- * تسجيل نجاح الدخول وإلغاء المحاولات الفاشلة
- */
 export function recordSuccessfulLogin(identifier: string, ip: string): void {
   const cleanId = identifier.toLowerCase().trim();
   const cleanIp = ip.trim();
-  ipAttempts.delete(cleanIp);
-  accountAttempts.delete(cleanId);
+  getStore("login_ip").delete(cleanIp);
+  getStore("login_account").delete(cleanId);
 }
 
-/**
- * التحقق من اختبار الكابتشا / التحدي الحسابي البسيط
- */
+function getCaptchaSecret(): string {
+  return process.env.NEXTAUTH_SECRET || process.env.AI_VAULT_SECRET || "local-captcha-dev-secret";
+}
+
 export function generateSimpleCaptchaChallenge(): { question: string; answerHash: string } {
   const num1 = Math.floor(Math.random() * 20) + 1;
   const num2 = Math.floor(Math.random() * 10) + 1;
   const sum = (num1 + num2).toString();
-  // تشفير الإجابة بمفتاح داخلي
-  const answerHash = Buffer.from(`${sum}:${Date.now()}`).toString("base64");
+  const ts = Date.now().toString();
+  const mac = crypto
+    .createHmac("sha256", getCaptchaSecret())
+    .update(`${sum}:${ts}`)
+    .digest("hex");
+  const answerHash = Buffer.from(`${ts}:${mac}`).toString("base64");
   return {
     question: `ما ناتج جمع: ${num1} + ${num2} ؟`,
     answerHash,
@@ -166,15 +252,21 @@ export function generateSimpleCaptchaChallenge(): { question: string; answerHash
 export function verifySimpleCaptchaChallenge(userAnswer: string, answerHash: string): boolean {
   try {
     const decoded = Buffer.from(answerHash, "base64").toString("utf-8");
-    const [correctAnswer, timestampStr] = decoded.split(":");
+    const [timestampStr, mac] = decoded.split(":");
     const timestamp = parseInt(timestampStr, 10);
-
-    // صلاحية الكابتشا 5 دقائق
-    if (Date.now() - timestamp > 5 * 60 * 1000) {
+    if (!timestamp || !mac || Date.now() - timestamp > 5 * 60 * 1000) {
       return false;
     }
 
-    return userAnswer.trim() === correctAnswer.trim();
+    const expectedMac = crypto
+      .createHmac("sha256", getCaptchaSecret())
+      .update(`${userAnswer.trim()}:${timestampStr}`)
+      .digest("hex");
+
+    const macBuf = Buffer.from(mac);
+    const expBuf = Buffer.from(expectedMac);
+    if (macBuf.length !== expBuf.length) return false;
+    return crypto.timingSafeEqual(macBuf, expBuf);
   } catch {
     return false;
   }

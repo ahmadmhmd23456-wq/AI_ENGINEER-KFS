@@ -1,5 +1,7 @@
+import crypto from "crypto";
 import prisma from "./prisma";
 import { sendExamResultWhatsApp } from "./whatsapp";
+import { getExamPdfPool } from "./exam-pdf";
 
 // Seeded PRNG (Mulberry32) لتوليد أرقام عشوائية ثابتة بناءً على Seed
 function mulberry32(seed: number) {
@@ -89,6 +91,7 @@ export async function startOrResumeExam(params: {
       remainingSeconds,
       tabSwitchCount: existingAttempt.tabSwitchCount,
       serverDueTime: existingAttempt.serverDueTime,
+      serverNow: now.toISOString(),
     };
   }
 
@@ -103,17 +106,30 @@ export async function startOrResumeExam(params: {
     throw new Error("انتهت نافذة الدخول المسموح بها لهذا الامتحان.");
   }
 
-  // 3. جلب بنك أسئلة المادة
-  const questionsBank = await prisma.question.findMany({
-    where: { subjectId: exam.subjectId },
-  });
+  // 3. جلب بنك أسئلة الامتحان (من ملف الـ PDF المرفوع للامتحان إن وُجد، وإلا فمن بنك المادة بالكامل)
+  const pdfPool = await getExamPdfPool(examId);
+  let questionsBank =
+    pdfPool && pdfPool.questionIds.length > 0
+      ? await prisma.question.findMany({
+          where: {
+            id: { in: pdfPool.questionIds },
+            subjectId: exam.subjectId,
+          },
+        })
+      : [];
 
   if (questionsBank.length === 0) {
-    throw new Error("بنك الأسئلة فارغ لهذه المادة حالياً.");
+    questionsBank = await prisma.question.findMany({
+      where: { subjectId: exam.subjectId },
+    });
   }
 
-  // 4. توليد Seed عشوائي فريد لهذه المحاولة
-  const seed = Math.floor(Math.random() * 2147483647);
+  if (questionsBank.length === 0) {
+    throw new Error("لا توجد أسئلة لهذا الامتحان بعد. يرجى رفع ملف PDF أو إضافة أسئلة لبنك المادة.");
+  }
+
+  // 4. توليد Seed عشوائي فريد غير متوقع لهذه المحاولة
+  const seed = crypto.randomInt(1, 2147483647);
   const randomFn = mulberry32(seed);
 
   // اختيار عدد الأسئلة المطلوب عشوائياً وخلط ترتيبها
@@ -157,7 +173,8 @@ export async function startOrResumeExam(params: {
     },
   });
 
-  const remainingSeconds = Math.floor((serverDueTime.getTime() - Date.now()) / 1000);
+  const nowMs = Date.now();
+  const remainingSeconds = Math.max(0, Math.floor((serverDueTime.getTime() - nowMs) / 1000));
 
   return {
     isFinished: false,
@@ -167,6 +184,7 @@ export async function startOrResumeExam(params: {
     remainingSeconds,
     tabSwitchCount: 0,
     serverDueTime,
+    serverNow: new Date(nowMs).toISOString(),
   };
 }
 
@@ -176,7 +194,7 @@ export async function startOrResumeExam(params: {
 export async function autoSaveAttemptAnswers(params: {
   attemptId: string;
   userId: string;
-  answers: Record<string, string>;
+  answers?: Record<string, string>;
   tabSwitched?: boolean;
 }) {
   const { attemptId, userId, answers, tabSwitched } = params;
@@ -186,32 +204,59 @@ export async function autoSaveAttemptAnswers(params: {
   });
 
   if (!attempt || attempt.status !== "IN_PROGRESS") {
-    return { success: false, error: "المحاولة غير متاحة أو منتهية" };
+    return {
+      success: false,
+      timedOut: attempt?.status === "TIMED_OUT",
+      remainingSeconds: 0,
+      serverNow: new Date().toISOString(),
+      error: "المحاولة غير متاحة أو منتهية",
+    };
   }
 
-  // فحص الوقت
-  if (new Date() > new Date(attempt.serverDueTime)) {
-    return { success: false, error: "انتهى الوقت المسموح" };
+  const now = new Date();
+  const remainingSeconds = Math.max(
+    0,
+    Math.floor((new Date(attempt.serverDueTime).getTime() - now.getTime()) / 1000)
+  );
+
+  // فحص الوقت على السيرفر؛ إذا انتهى الوقت يغلق السيرفر المحاولة ويصحح المحفوظ تلقائياً
+  if (now > new Date(attempt.serverDueTime)) {
+    await finalizeAndGradeAttempt(attemptId, userId, true);
+    return {
+      success: false,
+      timedOut: true,
+      remainingSeconds: 0,
+      serverNow: now.toISOString(),
+      error: "انتهى الوقت المسموح على الخادم وتم تسليم الامتحان تلقائياً.",
+    };
   }
 
-  await prisma.examAttempt.update({
-    where: { id: attemptId },
-    data: {
-      submittedAnswers: answers,
-      tabSwitchCount: tabSwitched ? { increment: 1 } : undefined,
-    },
-  });
+  const hasAnswersToUpdate = answers && Object.keys(answers).length > 0;
+  if (hasAnswersToUpdate || tabSwitched) {
+    await prisma.examAttempt.update({
+      where: { id: attemptId },
+      data: {
+        ...(hasAnswersToUpdate ? { submittedAnswers: answers } : {}),
+        tabSwitchCount: tabSwitched ? { increment: 1 } : undefined,
+      },
+    });
+  }
 
-  return { success: true };
+  return {
+    success: true,
+    timedOut: false,
+    remainingSeconds,
+    serverNow: now.toISOString(),
+  };
 }
 
 /**
- * تسليم نهائي للامتحان والتصحيح الآلي على السيرفر
+ * تسليم نهائي للامتحان والتصحيح الآلي حصراً على السيرفر
  */
 export async function finalizeAndGradeAttempt(
   attemptId: string,
   userId: string,
-  isTimedOut: boolean = false,
+  _clientTimedOut: boolean = false,
   finalAnswers?: Record<string, string>,
   incrementTabSwitch: boolean = false
 ) {
@@ -225,13 +270,22 @@ export async function finalizeAndGradeAttempt(
 
   if (!attempt) throw new Error("المحاولة غير موجودة");
 
-  if (attempt.status === "SUBMITTED" || (attempt.status === "TIMED_OUT" && !isTimedOut)) {
+  if (attempt.status === "SUBMITTED" || attempt.status === "TIMED_OUT") {
     return attempt;
   }
 
-  const answers = finalAnswers || (attempt.submittedAnswers as Record<string, string>) || {};
+  const now = new Date();
+  const dueMs = new Date(attempt.serverDueTime).getTime();
+  const serverExpired = now.getTime() > dueMs;
+  const expiredBeyondGrace = now.getTime() > dueMs + 10_000;
 
-  // جلب الأسئلة الأصلية من قاعدة البيانات بمفاتيح الإجابات الصحيحة
+  // إذا انتهى وقت السيرفر بأكثر من مهلة الشبكة (10 ثوانٍ)، نرفض أي إجابات متأخرة ونصحح المحفوظ مسبقاً على السيرفر فقط
+  const answers =
+    !expiredBeyondGrace && finalAnswers
+      ? finalAnswers
+      : ((attempt.submittedAnswers as Record<string, string>) || {});
+
+  // جلب الأسئلة الأصلية من قاعدة البيانات بمفاتيح الإجابات الصحيحة على السيرفر فقط
   const assigned = attempt.assignedQuestions as any[];
   const questionIds = assigned.map((q) => q.id);
 
@@ -241,34 +295,32 @@ export async function finalizeAndGradeAttempt(
 
   const questionMap = new Map(originalQuestions.map((q) => [q.id, q]));
 
-  // تصحيح كل سؤال بدقة
   let totalScore = 0;
-  let maxPossibleScore = 0;
 
   for (const q of assigned) {
     const original: any = questionMap.get(q.id);
     if (!original) continue;
 
     const points = Number(original.points);
-    maxPossibleScore += points;
-
     const studentAnswer = answers[q.id];
-    if (studentAnswer && studentAnswer.trim() === original.correctAnswer.trim()) {
+    if (
+      typeof studentAnswer === "string" &&
+      studentAnswer.trim().toLowerCase() === String(original.correctAnswer || "").trim().toLowerCase()
+    ) {
       totalScore += points;
     }
   }
 
   const isPassed = totalScore >= Number(attempt.exam.passMarks);
 
-  // تحديث حالة المحاولة والدرجة
   const finished = await prisma.examAttempt.update({
     where: { id: attemptId },
     data: {
       submittedAnswers: answers,
       score: totalScore,
       isPassed,
-      status: isTimedOut ? "TIMED_OUT" : "SUBMITTED",
-      submittedAt: new Date(),
+      status: serverExpired ? "TIMED_OUT" : "SUBMITTED",
+      submittedAt: now,
       tabSwitchCount: incrementTabSwitch ? { increment: 1 } : undefined,
     },
   });
@@ -351,6 +403,7 @@ export async function getExamAttemptReview(attemptId: string, userId: string) {
   let wrongCount = 0;
   let unansweredCount = 0;
 
+  // عدم إرسال مفاتيح الإجابات الصحيحة أو الشرح للمتصفح نهائياً (التصحيح وحفظ النتيجة يتم على السيرفر فقط)
   const reviewQuestions = assignedQuestions.map((clientQ: any, index: number) => {
     const original: any = questionMap.get(clientQ.id);
     const studentAnswer = submittedAnswers[clientQ.id] || null;
@@ -370,36 +423,16 @@ export async function getExamAttemptReview(attemptId: string, userId: string) {
       wrongCount++;
     }
 
-    // مطابقة خيارات السؤال لإظهار نصوصها وحالتها
+    // إظهار اختيار الطالب فقط دون كشف أي إجابة صحيحة للخيارات الأخرى
     const options = (clientQ.options || []).map((opt: any) => {
       const isSelectedByStudent = studentAnswer === opt.id || studentAnswer === opt.text;
-      const isTheCorrectOption =
-        correctAnswer === opt.id ||
-        correctAnswer === opt.text ||
-        (original?.options &&
-          Array.isArray(original.options) &&
-          original.options.find(
-            (o: any) =>
-              (o.id === opt.id || o.text === opt.text) &&
-              (o.isCorrect || o.id === correctAnswer || o.text === correctAnswer)
-          ));
-
       return {
         id: opt.id,
         text: opt.text,
         isSelected: !!isSelectedByStudent,
-        isCorrectOption: !!isTheCorrectOption,
       };
     });
 
-    // العثور على نص الإجابة الصحيحة لعرضه بشكل صريح
-    let correctAnswerText = correctAnswer;
-    const matchedCorrectOption = options.find((o: any) => o.isCorrectOption);
-    if (matchedCorrectOption) {
-      correctAnswerText = matchedCorrectOption.text;
-    }
-
-    // العثور على نص إجابة الطالب
     let studentAnswerText = studentAnswer;
     const matchedStudentOption = options.find((o: any) => o.isSelected);
     if (matchedStudentOption) {
@@ -416,11 +449,8 @@ export async function getExamAttemptReview(attemptId: string, userId: string) {
       options,
       studentAnswer,
       studentAnswerText,
-      correctAnswer,
-      correctAnswerText,
       isCorrect,
       isAnswered,
-      explanation: original?.explanation || null,
     };
   });
 

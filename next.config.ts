@@ -25,28 +25,10 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
   },
-  {
-    key: "Content-Security-Policy",
-    value: [
-      "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:",
-      "style-src 'self' 'unsafe-inline' https:",
-      "img-src 'self' data: blob: https:",
-      "font-src 'self' data: https:",
-      "connect-src 'self' https: wss:",
-      "media-src 'self' blob: data: https:",
-      "frame-src 'self' blob: data: https:",
-      "worker-src 'self' blob:",
-      "frame-ancestors 'self'",
-      "form-action 'self' https:",
-      "base-uri 'self'",
-      "object-src 'none'",
-    ].join("; "),
-  },
 ];
 
 const nextConfig: NextConfig = {
-  poweredByHeader: false, // حذف X-Powered-By: Next.js
+  poweredByHeader: false,
   reactStrictMode: true,
   typescript: {
     ignoreBuildErrors: true,
@@ -56,16 +38,14 @@ const nextConfig: NextConfig = {
   },
   images: {
     remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "**",
-      },
+      { protocol: "https", hostname: "i.ytimg.com" },
+      { protocol: "https", hostname: "lh3.googleusercontent.com" },
+      { protocol: "https", hostname: "*.b-cdn.net" },
     ],
   },
   async headers() {
     return [
       {
-        // تطبيق ترويسات الحماية على جميع المسارات والصفحات والـ APIs
         source: "/:path*",
         headers: securityHeaders,
       },

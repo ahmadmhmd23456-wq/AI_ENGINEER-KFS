@@ -5,9 +5,8 @@ import { getStudentLearningContext, sendPhoneReminderToStudent } from "@/lib/ai-
 async function dispatchReminders(req: NextRequest) {
   const secret = process.env.CRON_SECRET || process.env.NEXTAUTH_SECRET;
   const authHeader = req.headers.get("authorization");
-  const querySecret = new URL(req.url).searchParams.get("secret");
 
-  if (secret && authHeader !== `Bearer ${secret}` && querySecret !== secret) {
+  if (!secret || authHeader !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -51,9 +50,9 @@ async function dispatchReminders(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     return await dispatchReminders(req);
-  } catch (error: any) {
+  } catch (error) {
     console.error("Cron AI Reminders Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
 

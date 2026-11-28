@@ -4,13 +4,20 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import prisma from "./prisma";
-import { lockAccountAndAlertAdmin } from "./security-guard";
 import {
   checkLoginRateLimit,
   recordFailedLogin,
   recordSuccessfulLogin,
+  consumeRateLimit,
 } from "./rate-limiter";
 import { normalizeEgyptianPhone } from "./arabic-search";
+import { sanitizeCallbackUrl } from "./url-safety";
+import {
+  deriveServerDeviceBinding,
+  parseAndVerifyDeviceCookie,
+  sanitizeHeaderString,
+} from "./device-trust";
+import { recordAuditEvent } from "./audit";
 
 export const ADMIN_EMAILS = [
   "ahmadmhmd23456@gmail.com",
@@ -24,7 +31,25 @@ export function isPlatformAdmin(email?: string | null): boolean {
 
 const isProduction =
   process.env.NODE_ENV === "production" ||
-  process.env.NEXTAUTH_URL?.startsWith("https://");
+  Boolean(process.env.NEXTAUTH_URL?.startsWith("https://"));
+
+const hasConfiguredGoogleOAuth =
+  process.env.ENABLE_GOOGLE_AUTH === "true" &&
+  Boolean(
+    process.env.GOOGLE_CLIENT_ID?.endsWith(".apps.googleusercontent.com") &&
+      process.env.GOOGLE_CLIENT_SECRET &&
+      !process.env.GOOGLE_CLIENT_ID.startsWith("demo-") &&
+      !process.env.GOOGLE_CLIENT_SECRET.startsWith("demo-")
+  );
+
+function getReqHeader(req: any, name: string): string | null {
+  const headers = req?.headers;
+  if (!headers) return null;
+  if (typeof headers.get === "function") return headers.get(name);
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === name.toLowerCase());
+  const val = key ? headers[key] : null;
+  return Array.isArray(val) ? val[0] : val || null;
+}
 
 export const authOptions: NextAuthOptions = {
   session: {
@@ -51,6 +76,7 @@ export const authOptions: NextAuthOptions = {
         ? "__Secure-next-auth.callback-url"
         : "next-auth.callback-url",
       options: {
+        httpOnly: true,
         sameSite: "lax",
         path: "/",
         secure: isProduction,
@@ -73,7 +99,6 @@ export const authOptions: NextAuthOptions = {
     error: "/login",
   },
   providers: [
-    // 1. تسجيل الدخول للطلاب بـ (الجيميل أو الهاتف + كلمة المرور + نوع الفون وبصمته)
     CredentialsProvider({
       id: "student-login",
       name: "تسجيل دخول الطالب",
@@ -82,24 +107,46 @@ export const authOptions: NextAuthOptions = {
         password: { label: "كلمة المرور", type: "password" },
         deviceFingerprint: { label: "بصمة الجهاز", type: "text" },
         phoneType: { label: "نوع الفون", type: "text" },
-        ipAddress: { label: "IP", type: "text" },
-        userAgent: { label: "UserAgent", type: "text" },
         twoFactorCode: { label: "رمز المصادقة 2FA", type: "text" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.email || !credentials?.password) {
-          throw new Error("يرجى إدخال الجيميل أو الهاتف وكلمة المرور.");
+          throw new Error("بيانات تسجيل الدخول غير صحيحة.");
         }
 
         const rawIdentifier = (credentials.email || "").trim();
         const email = rawIdentifier.toLowerCase();
         const normalizedPhone = normalizeEgyptianPhone(rawIdentifier);
-        const fingerprint = credentials.deviceFingerprint || "unknown-fp";
-        const currentPhoneType = credentials.phoneType || "هاتف محمول";
-        const ipAddress = credentials.ipAddress || "127.0.0.1";
-        const userAgent = credentials.userAgent || "متصفح الويب";
 
-        // أ) فحص الحماية ومعدل الطلبات Rate Limiting
+        // قراءة عنوان الـ IP و User-Agent و الكوكي الموقّع من ترويسات الخادم الفعلية (وليس من جسم العميل)
+        const rawForwarded = getReqHeader(req, "x-forwarded-for");
+        const ipAddress = sanitizeHeaderString(
+          (rawForwarded ? rawForwarded.split(",")[0] : null) ||
+            getReqHeader(req, "x-real-ip"),
+          "127.0.0.1",
+          64
+        );
+        const userAgent = sanitizeHeaderString(
+          getReqHeader(req, "user-agent"),
+          "متصفح الويب",
+          250
+        );
+        const cookieHeader = getReqHeader(req, "cookie");
+        const cookieDeviceTokenId = parseAndVerifyDeviceCookie(cookieHeader);
+
+        const rawFingerprint = sanitizeHeaderString(
+          credentials.deviceFingerprint,
+          "unknown-fp",
+          128
+        );
+        const serverBoundFingerprint = deriveServerDeviceBinding(rawFingerprint, userAgent);
+        const currentPhoneType = sanitizeHeaderString(
+          credentials.phoneType,
+          "جهاز ويب",
+          100
+        );
+
+        // أ) فحص Rate Limit على تسجيل الدخول
         const rateLimit = checkLoginRateLimit(email, ipAddress);
         if (rateLimit.isBlocked) {
           throw new Error(
@@ -121,95 +168,169 @@ export const authOptions: NextAuthOptions = {
           },
         });
 
-        // ب) رسالة خطأ عامة موحدة لا تكشف هل البريد موجود أم لا
+        // رسالة موحدة لا تكشف وجود البريد أو الهاتف
         const GENERIC_AUTH_ERROR =
-          "بيانات تسجيل الدخول غير صحيحة. يرجى التحقق من البريد وكلمة المرور.";
+          "بيانات تسجيل الدخول غير صحيحة. يرجى التحقق والمحاولة مجدداً.";
 
-        if (!user) {
+        if (!user || !user.passwordHash) {
           await recordFailedLogin(email, ipAddress);
           throw new Error(GENERIC_AUTH_ERROR);
         }
 
-        // ج) فحص هل الحساب محظور أمنياً؟
-        if (user.status === "LOCKED") {
-          await prisma.auditLog.create({
-            data: {
-              userId: user.id,
-              action: "BLOCKED_LOGIN_ATTEMPT",
-              attemptedEmail: email,
-              attemptedFingerprint: fingerprint,
-              attemptedDeviceModel: currentPhoneType,
-              ipAddress,
-              userAgent,
-              reason: "محاولة تسجيل دخول لحساب مقفول أمنياً (LOCKED)",
-            },
+        // ب) التحقق من كلمة المرور مع تأخير تدريجي وحظر مؤقت بعد 5 محاولات
+        const isPasswordValid = await bcrypt.compare(
+          credentials.password,
+          user.passwordHash
+        );
+        if (!isPasswordValid) {
+          const failResult = await recordFailedLogin(email, ipAddress);
+          if (failResult.isNowLocked) {
+            throw new Error(
+              "تم إيقاف محاولات الدخول مؤقتاً لمدة 15 دقيقة بعد تكرار المحاولات الخاطئة لحماية حسابك."
+            );
+          }
+          throw new Error(GENERIC_AUTH_ERROR);
+        }
+
+        // ج) فحص هل الحساب مقفول إدارياً أو أمنياً؟
+        if (user.status === "LOCKED" || user.status === "SUSPENDED") {
+          await recordAuditEvent({
+            userId: user.id,
+            action: "BLOCKED_LOGIN_ATTEMPT",
+            attemptedEmail: email,
+            attemptedFingerprint: rawFingerprint,
+            attemptedDeviceModel: currentPhoneType,
+            ipAddress,
+            userAgent,
+            reason: "محاولة تسجيل دخول لحساب موقوف أمنياً",
           });
           throw new Error("ACCOUNT_LOCKED");
         }
 
-        // د) التحقق من كلمة المرور مع تسجيل المحاولات الفاشلة والتأخير التدريجي
-        if (user.passwordHash) {
-          const isPasswordValid = await bcrypt.compare(
-            credentials.password,
-            user.passwordHash
-          );
-          if (!isPasswordValid) {
-            const failResult = await recordFailedLogin(email, ipAddress);
-            if (failResult.isNowLocked) {
-              throw new Error(
-                "تم إيقاف محاولات الدخول مؤقتاً لمدة 15 دقيقة بعد 5 محاولات متتالية خاطئة لحماية حسابك."
-              );
-            }
-            throw new Error(GENERIC_AUTH_ERROR);
-          }
-        }
-
-        // هـ) فحص المصادقة الثنائية 2FA لحسابات الإدارة
+        // د) فحص المصادقة الثنائية 2FA لحسابات الإدارة بدون أي رمز افتراضي مكشوف
         if (user.role === "ADMIN") {
-          // حساب الأدمن محمي بالمصادقة الثنائية
           const admin2FaRequired = process.env.ADMIN_2FA_ENABLED === "true";
           if (admin2FaRequired) {
+            const twoFaRate = consumeRateLimit({
+              bucket: "admin_2fa",
+              key: `${user.id}:${ipAddress}`,
+              maxRequests: 5,
+              windowMs: 15 * 60 * 1000,
+            });
+            if (!twoFaRate.allowed) {
+              throw new Error(
+                `تم تجاوز محاولات رمز التحقق الثنائي مؤقتاً. يرجى الانتظار ${twoFaRate.retryAfterSeconds} ثانية.`
+              );
+            }
+
+            const expectedCode = process.env.ADMIN_2FA_SECRET?.trim();
+            if (!expectedCode) {
+              throw new Error("إعدادات التحقق الثنائي للإدارة غير مكتملة.");
+            }
+
             const code = credentials.twoFactorCode?.trim();
             if (!code) {
               throw new Error("ADMIN_2FA_REQUIRED");
             }
-            // فحص كود 2FA إذا كان مفعلاً
-            const expectedCode = process.env.ADMIN_2FA_SECRET || "876524";
-            if (code !== expectedCode) {
+
+            const codeBuf = Buffer.from(code);
+            const expBuf = Buffer.from(expectedCode);
+            const valid2Fa =
+              codeBuf.length === expBuf.length && crypto.timingSafeEqual(codeBuf, expBuf);
+
+            if (!valid2Fa) {
               await recordFailedLogin(email, ipAddress);
               throw new Error("رمز التحقق الثنائي 2FA غير صحيح.");
             }
           }
         }
 
-        // و) الفحص الأمني لنوع الفون وبصمة الجهاز للطلاب (Anti-Account Sharing)
+        // هـ) التحقق من بصمة الجهاز + كوكي الربط الخادمي للطلاب (دون قفل دائم تلقائي!)
         if (user.role === "STUDENT") {
-          const approvedDevice = user.devices.find(
-            (d) => d.deviceFingerprint === fingerprint
+          const matchedApprovedDevice = user.devices.find(
+            (d) =>
+              d.isApproved &&
+              (d.deviceFingerprint === serverBoundFingerprint ||
+                d.deviceFingerprint === rawFingerprint ||
+                (cookieDeviceTokenId && d.id === cookieDeviceTokenId))
           );
 
-          if (!approvedDevice) {
+          if (!matchedApprovedDevice) {
             const approvedCount = user.devices.filter((d) => d.isApproved).length;
 
             if (approvedCount >= user.maxAllowedDevices) {
-              const originalPhone = user.phoneType || "غير محدد";
-              const reason = `محاولة دخول من هاتف/جهاز مختلف! الهاتف المسجل الأصلي: (${originalPhone}) | الهاتف المحاول حالياً: (${currentPhoneType})`;
-
-              await lockAccountAndAlertAdmin({
-                user,
-                reason,
-                attemptedEmail: email,
-                attemptedFingerprint: fingerprint,
-                ipAddress,
-                userAgent,
+              // لا يتم قفل الحساب نهائياً؛ بل يتم تسجيل تحدي جهاز جديد (Device Challenge) مع حماية المعدل
+              const challengeRate = consumeRateLimit({
+                bucket: "device_challenge_login",
+                key: `${user.id}:${ipAddress}`,
+                maxRequests: 5,
+                windowMs: 15 * 60 * 1000,
               });
 
-              throw new Error("ACCOUNT_LOCKED");
-            } else {
-              await prisma.deviceSession.create({
-                data: {
+              await prisma.deviceSession.upsert({
+                where: {
+                  userId_deviceFingerprint: {
+                    userId: user.id,
+                    deviceFingerprint: serverBoundFingerprint,
+                  },
+                },
+                update: {
+                  isApproved: false,
+                  ipAddress,
+                  userAgent,
+                  deviceModel: currentPhoneType,
+                  lastActiveAt: new Date(),
+                },
+                create: {
                   userId: user.id,
-                  deviceFingerprint: fingerprint,
+                  deviceFingerprint: serverBoundFingerprint,
+                  deviceName: currentPhoneType,
+                  deviceModel: currentPhoneType,
+                  ipAddress,
+                  userAgent,
+                  isApproved: false,
+                  lastActiveAt: new Date(),
+                },
+              });
+
+              await recordAuditEvent({
+                userId: user.id,
+                action: "NEW_DEVICE_CHALLENGE",
+                attemptedEmail: email,
+                attemptedPhone: user.phone,
+                attemptedFingerprint: serverBoundFingerprint,
+                attemptedDeviceModel: currentPhoneType,
+                ipAddress,
+                userAgent,
+                reason: `رصد تسجيل دخول من جهاز جديد (${currentPhoneType}) يتطلب تحدي التحقق أو موافقة الإدارة`,
+              });
+
+              if (!challengeRate.allowed) {
+                throw new Error(
+                  `تم تعليق محاولات الجهاز الجديد مؤقتاً لمدة ${challengeRate.retryAfterSeconds} ثانية.`
+                );
+              }
+
+              throw new Error("DEVICE_CHALLENGE_REQUIRED");
+            } else {
+              // أول جهاز ضمن الحد المسموح: يُسجَّل بالبصمة المرتبطة بالخادم
+              await prisma.deviceSession.upsert({
+                where: {
+                  userId_deviceFingerprint: {
+                    userId: user.id,
+                    deviceFingerprint: serverBoundFingerprint,
+                  },
+                },
+                update: {
+                  isApproved: true,
+                  lastActiveAt: new Date(),
+                  ipAddress,
+                  userAgent,
+                  deviceModel: currentPhoneType,
+                },
+                create: {
+                  userId: user.id,
+                  deviceFingerprint: serverBoundFingerprint,
                   deviceName: currentPhoneType,
                   deviceModel: currentPhoneType,
                   ipAddress,
@@ -221,24 +342,24 @@ export const authOptions: NextAuthOptions = {
             }
           } else {
             await prisma.deviceSession.update({
-              where: { id: approvedDevice.id },
+              where: { id: matchedApprovedDevice.id },
               data: {
                 lastActiveAt: new Date(),
                 ipAddress,
+                userAgent,
                 deviceModel: currentPhoneType,
               },
             });
           }
         }
 
-        // تسجيل نجاح الدخول وإلغاء عداد المحاولات الفاشلة
         recordSuccessfulLogin(email, ipAddress);
 
         return {
           id: user.id,
           name: user.name,
           email: user.email,
-          role: user.role,
+          role: isPlatformAdmin(user.email) ? "ADMIN" : "STUDENT",
           status: user.status,
           phone: user.phone,
           academicLevelId: user.academicLevelId,
@@ -246,14 +367,20 @@ export const authOptions: NextAuthOptions = {
       },
     }),
 
-    // 2. Google OAuth Provider (اختياري)
-    GoogleProvider({
-      clientId: process.env.GOOGLE_CLIENT_ID || "demo-google-client-id",
-      clientSecret:
-        process.env.GOOGLE_CLIENT_SECRET || "demo-google-client-secret",
-    }),
+    ...(hasConfiguredGoogleOAuth
+      ? [
+          GoogleProvider({
+            clientId: process.env.GOOGLE_CLIENT_ID!,
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+          }),
+        ]
+      : []),
   ],
   callbacks: {
+    async redirect({ url, baseUrl }) {
+      return sanitizeCallbackUrl(url, baseUrl, "/student/courses");
+    },
+
     async signIn({ user }) {
       if (!user.email) return false;
       const email = user.email.toLowerCase().trim();
@@ -270,15 +397,13 @@ export const authOptions: NextAuthOptions = {
     },
 
     async jwt({ token, user, trigger, session }) {
-      // تدوير معرّف الجلسة (Session ID Rotation) لمنع هجمات Session Fixation
       if (user) {
         token.id = user.id;
-        // حماية صارمة: صلاحية الأدمن حصرية فقط للإيميلات المعتمدة في ADMIN_EMAILS
         token.role = isPlatformAdmin(user.email) ? "ADMIN" : "STUDENT";
         token.status = (user as any).status;
         token.phone = (user as any).phone;
         token.academicLevelId = (user as any).academicLevelId;
-        token.sessionId = crypto.randomUUID(); // رمز فريد جديد للجلسة
+        token.sessionId = crypto.randomUUID();
         token.signedInAt = Date.now();
       }
 
@@ -286,14 +411,9 @@ export const authOptions: NextAuthOptions = {
         if (session.academicLevelId)
           token.academicLevelId = session.academicLevelId;
         if (session.phone) token.phone = session.phone;
-        if (session.status) token.status = session.status;
       }
 
       if (token.email) {
-        if (isPlatformAdmin(token.email)) {
-          token.role = "ADMIN";
-        }
-
         const dbUser = await prisma.user.findUnique({
           where: { email: token.email },
           select: {
@@ -306,7 +426,8 @@ export const authOptions: NextAuthOptions = {
         });
         if (dbUser) {
           token.id = dbUser.id;
-          token.role = isPlatformAdmin(token.email) ? "ADMIN" : dbUser.role;
+          token.role =
+            isPlatformAdmin(token.email) && dbUser.role === "ADMIN" ? "ADMIN" : "STUDENT";
           token.status = dbUser.status;
           token.phone = dbUser.phone;
           token.academicLevelId = dbUser.academicLevelId;
@@ -319,7 +440,9 @@ export const authOptions: NextAuthOptions = {
     async session({ session, token }) {
       if (session.user) {
         (session.user as any).id = token.id;
-        (session.user as any).role = isPlatformAdmin(session.user.email) ? "ADMIN" : token.role;
+        (session.user as any).role = isPlatformAdmin(session.user.email) && token.role === "ADMIN"
+          ? "ADMIN"
+          : "STUDENT";
         (session.user as any).status = token.status;
         (session.user as any).phone = token.phone;
         (session.user as any).academicLevelId = token.academicLevelId;

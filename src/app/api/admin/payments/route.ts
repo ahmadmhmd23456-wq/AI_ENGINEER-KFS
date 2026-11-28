@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireAdmin } from "@/lib/auth-guard";
+import { NO_STORE_HEADERS, requireAdmin } from "@/lib/auth-guard";
 import { getArabicVariants } from "@/lib/arabic-search";
+import { extractRequestMeta, recordAuditEvent } from "@/lib/audit";
+import { buildRateLimitHeaders, consumeRateLimit } from "@/lib/rate-limiter";
 
 export async function GET(req: NextRequest) {
   try {
@@ -225,8 +227,22 @@ export async function GET(req: NextRequest) {
 // فتح مادة واحدة أو تفعيل عرض كل المواد (1200 ج.م) يدوياً للطالب
 export async function POST(req: NextRequest) {
   try {
-    const { error } = await requireAdmin();
-    if (error) return error;
+    const { error, user: adminUser } = await requireAdmin();
+    if (error || !adminUser) return error!;
+
+    const { ipAddress, userAgent } = extractRequestMeta(req);
+    const rateRes = consumeRateLimit({
+      bucket: "admin_payments",
+      key: `${adminUser.id}:${ipAddress}`,
+      maxRequests: 30,
+      windowMs: 5 * 60 * 1000,
+    });
+    if (!rateRes.allowed) {
+      return NextResponse.json(
+        { error: "تم تجاوز معدل الطلبات المسموح مؤقتاً" },
+        { status: 429, headers: buildRateLimitHeaders(rateRes) }
+      );
+    }
 
     const body = await req.json();
     const { userId, subjectId, subjectIds, term, action = "SINGLE_GRANT", adminNotes } = body;
@@ -316,11 +332,24 @@ export async function POST(req: NextRequest) {
         )
       );
 
-      return NextResponse.json({
-        success: true,
-        unlockedCount: targetSubjects.length,
-        message: `تم تفعيل عرض كل المواد (${targetSubjects.length} مواد) للطالب بقيمة 1200 ج.م بنجاح!`,
+      await recordAuditEvent({
+        userId,
+        resolvedByUserId: adminUser.id,
+        action: "ADMIN_BUNDLE_GRANT",
+        reason: `تفعيل عرض كل المواد (1200 ج.م) — ${targetSubjects.length} مواد`,
+        adminNotes: noteText,
+        ipAddress,
+        userAgent,
       });
+
+      return NextResponse.json(
+        {
+          success: true,
+          unlockedCount: targetSubjects.length,
+          message: `تم تفعيل عرض كل المواد (${targetSubjects.length} مواد) للطالب بقيمة 1200 ج.م بنجاح!`,
+        },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     if (!subjectId) {
@@ -353,9 +382,25 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    return NextResponse.json({ success: true, message: "تم تفعيل المادة للطالب يدوياً بنجاح!", purchase });
-  } catch (error: any) {
+    await recordAuditEvent({
+      userId,
+      resolvedByUserId: adminUser.id,
+      action: "ADMIN_SINGLE_GRANT",
+      reason: `تفعيل مادة واحدة (${subject.name}) بمبلغ ${subject.price} ج.م`,
+      adminNotes: adminNotes || "فتح مادة واحدة يدوياً من الأدمن",
+      ipAddress,
+      userAgent,
+    });
+
+    return NextResponse.json(
+      { success: true, message: "تم تفعيل المادة للطالب يدوياً بنجاح!", purchase },
+      { headers: NO_STORE_HEADERS }
+    );
+  } catch (error) {
     console.error("Manual Grant Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل تنفيذ التفعيل اليدوي" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

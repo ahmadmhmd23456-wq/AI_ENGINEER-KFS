@@ -1,16 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
-
-    if (!userId) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error, user: authUser } = await requireAuth();
+    if (error || !authUser) return error!;
+    const userId = authUser.id;
 
     const { searchParams } = new URL(req.url);
     const queryDept = searchParams.get("department");
@@ -83,22 +79,28 @@ export async function GET(req: NextRequest) {
       isPurchased: purchasedSubjectIds.has(sub.id) || user.role === "ADMIN",
     }));
 
-    return NextResponse.json({
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        role: user.role,
-        academicLevel: user.academicLevel,
-        canChangeLevel: user.canChangeLevel,
-        department: user.department || null,
+    return NextResponse.json(
+      {
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+          role: authUser.role,
+          academicLevel: user.academicLevel,
+          canChangeLevel: user.canChangeLevel,
+          department: user.department || null,
+        },
+        currentDepartment: targetDept,
+        subjects: enrichedSubjects,
       },
-      currentDepartment: targetDept,
-      subjects: enrichedSubjects,
-    });
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("Student Courses GET Error:", error);
-    return NextResponse.json({ error: "فشل تحميل المواد" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل تحميل المواد" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

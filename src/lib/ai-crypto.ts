@@ -8,12 +8,16 @@ const ALGORITHM = "aes-256-gcm";
  */
 function deriveUserVaultKey(userId: string): Buffer {
   const masterSecret =
-    process.env.AI_VAULT_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    "eng-academy-private-vault-key-2026";
+    process.env.AI_VAULT_SECRET || process.env.NEXTAUTH_SECRET;
+
+  if (!masterSecret) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("AI_VAULT_SECRET_OR_NEXTAUTH_SECRET_REQUIRED");
+    }
+  }
 
   return crypto
-    .createHmac("sha256", masterSecret)
+    .createHmac("sha256", masterSecret || "local-dev-ai-vault-key")
     .update(`USER_PRIVATE_VAULT_KEY_V1:${userId}`)
     .digest();
 }

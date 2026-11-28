@@ -1,6 +1,13 @@
 import { getServerSession } from "next-auth";
 import { authOptions, isPlatformAdmin } from "./auth";
 import { NextResponse } from "next/server";
+import prisma from "./prisma";
+
+export const NO_STORE_HEADERS = {
+  "Cache-Control": "private, no-store",
+  Pragma: "no-cache",
+  Vary: "Cookie",
+} as const;
 
 export interface GuardResult {
   error: NextResponse | null;
@@ -10,70 +17,121 @@ export interface GuardResult {
     email?: string;
     role: string;
     status: string;
-    phone?: string;
-    academicLevelId?: string;
+    phone?: string | null;
+    academicLevelId?: string | null;
+    department?: string | null;
   } | null;
 }
 
 /**
- * التحقق من تسجيل دخول المستخدم
+ * التحقق من تسجيل دخول المستخدم والتحقق الفعلي من حالته ودوره في قاعدة البيانات
  */
 export async function requireAuth(): Promise<GuardResult> {
   const session = await getServerSession(authOptions);
-  const user = session?.user as any;
+  const sessionUser = session?.user as any;
 
-  if (!user?.id) {
+  if (!sessionUser?.id) {
     return {
       error: NextResponse.json(
         { error: "غير مصرح. يرجى تسجيل الدخول للوصول لهذا المورد." },
-        { status: 401 }
+        { status: 401, headers: NO_STORE_HEADERS }
       ),
       user: null,
     };
   }
 
-  if (user.status === "LOCKED") {
+  const dbUser = await prisma.user.findUnique({
+    where: { id: sessionUser.id },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      status: true,
+      phone: true,
+      academicLevelId: true,
+      department: true,
+    },
+  });
+
+  if (!dbUser) {
     return {
       error: NextResponse.json(
-        { error: "حسابك موقوف أمنياً. يرجى التواصل مع الإدارة." },
-        { status: 403 }
+        { error: "غير مصرح. الجلسة غير صالحة." },
+        { status: 401, headers: NO_STORE_HEADERS }
       ),
       user: null,
     };
   }
 
-  return { error: null, user };
+  if (dbUser.status === "LOCKED" || dbUser.status === "SUSPENDED") {
+    return {
+      error: NextResponse.json(
+        { error: "ACCOUNT_LOCKED", message: "حسابك موقوف أمنياً. يرجى التواصل مع الإدارة." },
+        { status: 403, headers: NO_STORE_HEADERS }
+      ),
+      user: null,
+    };
+  }
+
+  const verifiedRole = isPlatformAdmin(dbUser.email) && dbUser.role === "ADMIN" ? "ADMIN" : "STUDENT";
+
+  return {
+    error: null,
+    user: {
+      ...dbUser,
+      role: verifiedRole,
+    },
+  };
 }
 
 /**
- * التحقق من صلاحيات الإدارة (Admin Role)
+ * التحقق من صلاحيات الإدارة (Admin Role) من الجلسة + قاعدة البيانات + القائمة البيضاء
  */
 export async function requireAdmin(): Promise<GuardResult> {
   const session = await getServerSession(authOptions);
-  const user = session?.user as any;
+  const sessionUser = session?.user as any;
 
-  if (!user?.id && !user?.email) {
+  if (!sessionUser?.id && !sessionUser?.email) {
     return {
       error: NextResponse.json(
         { error: "غير مصرح. يرجى تسجيل الدخول بحساب مسؤول." },
-        { status: 401 }
+        { status: 401, headers: NO_STORE_HEADERS }
       ),
       user: null,
     };
   }
 
-  // حماية صارمة لا تقبل التجاوز: التحقق من القائمة البيضاء المعتمدة للأدمن
-  const isAdmin = isPlatformAdmin(user.email);
+  const dbUser = await prisma.user.findFirst({
+    where: sessionUser.id ? { id: sessionUser.id } : { email: sessionUser.email },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      status: true,
+      phone: true,
+      academicLevelId: true,
+      department: true,
+    },
+  });
 
-  if (!isAdmin) {
+  const isAdmin = Boolean(
+    dbUser &&
+      dbUser.status === "ACTIVE" &&
+      dbUser.role === "ADMIN" &&
+      isPlatformAdmin(dbUser.email)
+  );
+
+  if (!isAdmin || !dbUser) {
     return {
       error: NextResponse.json(
         { error: "مرفوض: لا تمتلك صلاحيات الإدارة للوصول لهذه البيانات." },
-        { status: 403 }
+        { status: 403, headers: NO_STORE_HEADERS }
       ),
       user: null,
     };
   }
 
-  return { error: null, user: { ...user, role: "ADMIN" } };
+  return { error: null, user: { ...dbUser, role: "ADMIN" } };
 }

@@ -41,6 +41,33 @@ function isPlaceholder(val?: string | null): boolean {
   );
 }
 
+export function isSafePublicWebhookUrl(rawUrl?: string | null): boolean {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host === "0.0.0.0" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function getActiveWhatsAppConfig(): Promise<WhatsAppConfig | null> {
   try {
     const row = await prisma.platformSetting.findUnique({
@@ -97,7 +124,14 @@ export async function saveWhatsAppConfig(config: WhatsAppConfig): Promise<void> 
       config.ultramsgToken && !config.ultramsgToken.includes("••••")
         ? config.ultramsgToken.trim()
         : existing?.ultramsgToken || "",
-    customApiUrl: config.customApiUrl?.trim() || existing?.customApiUrl || "",
+    customApiUrl: (() => {
+      const nextUrl = config.customApiUrl?.trim();
+      if (!nextUrl) return existing?.customApiUrl || "";
+      if (!isSafePublicWebhookUrl(nextUrl)) {
+        throw new Error("رابط البوابة المخصصة يجب أن يكون HTTPS عاماً وآمناً");
+      }
+      return nextUrl;
+    })(),
     customApiToken:
       config.customApiToken && !config.customApiToken.includes("••••")
         ? config.customApiToken.trim()
@@ -189,8 +223,8 @@ export async function sendWhatsAppDetailed(
     }
 
     if (cfg.provider === "CUSTOM") {
-      if (!cfg.customApiUrl) {
-        return { ok: false, error: "رابط API المخصص غير موجود", provider: "CUSTOM" };
+      if (!cfg.customApiUrl || !isSafePublicWebhookUrl(cfg.customApiUrl)) {
+        return { ok: false, error: "رابط API المخصص غير صالح أو غير آمن", provider: "CUSTOM" };
       }
       const response = await fetch(cfg.customApiUrl, {
         method: "POST",

@@ -1080,7 +1080,10 @@ export default function AdminStudentsPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        const randomPass = "Pass@" + Math.floor(1000 + Math.random() * 9000);
+                        const charset = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#!";
+                        const bytes = new Uint8Array(12);
+                        window.crypto.getRandomValues(bytes);
+                        const randomPass = Array.from(bytes, (b) => charset[b % charset.length]).join("");
                         setNewStudentPassword(randomPass);
                       }}
                       className="text-amber-400 hover:text-amber-300 text-[11px] underline"

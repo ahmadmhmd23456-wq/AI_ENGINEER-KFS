@@ -15,7 +15,8 @@ export async function GET() {
     const summary = await getWhatsAppConfigSummary();
     return NextResponse.json({ success: true, config: summary });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || "فشل قراءة إعدادات الواتساب" }, { status: 500 });
+    console.error("Admin WhatsApp GET Error:", err?.message || err);
+    return NextResponse.json({ error: "فشل قراءة إعدادات الواتساب" }, { status: 500 });
   }
 }
 
@@ -90,6 +91,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "إجراء غير معروف" }, { status: 400 });
   } catch (err: any) {
     console.error("Admin WhatsApp Config Error:", err);
-    return NextResponse.json({ error: err.message || "حدث خطأ" }, { status: 500 });
+    return NextResponse.json({ error: "حدث خطأ أثناء تحديث إعدادات الواتساب" }, { status: 500 });
   }
 }

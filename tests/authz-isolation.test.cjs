@@ -1,0 +1,758 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Module = require("node:module");
+const path = require("node:path");
+const { NextRequest } = require("next/server");
+
+require("ts-node").register({
+  transpileOnly: true,
+  compilerOptions: {
+    module: "commonjs",
+    moduleResolution: "node",
+    esModuleInterop: true,
+    target: "ES2022",
+    jsx: "react-jsx",
+  },
+});
+
+const ROOT = process.cwd();
+const originalResolve = Module._resolveFilename;
+Module._resolveFilename = function (request, parent, isMain, options) {
+  if (request.startsWith("@/")) {
+    const mapped = path.join(ROOT, "src", request.slice(2));
+    return originalResolve.call(this, mapped, parent, isMain, options);
+  }
+  return originalResolve.call(this, request, parent, isMain, options);
+};
+
+// In-memory state without touching any real/production DB
+let mockSession = null;
+
+const users = {
+  student_sub: {
+    id: "student_sub",
+    name: "Subscribed Student",
+    email: "sub.student@test.invalid",
+    role: "STUDENT",
+    status: "ACTIVE",
+    department: "ARCHITECTURE",
+    academicLevelId: "lvl_1",
+    academicLevel: { id: "lvl_1", name: "الفرقة الأولى", slug: "first" },
+  },
+  student_unsub: {
+    id: "student_unsub",
+    name: "Unsubscribed Student",
+    email: "unsub.student@test.invalid",
+    role: "STUDENT",
+    status: "ACTIVE",
+    department: "ARCHITECTURE",
+    academicLevelId: "lvl_1",
+    academicLevel: { id: "lvl_1", name: "الفرقة الأولى", slug: "first" },
+  },
+  student_locked: {
+    id: "student_locked",
+    name: "Locked Student",
+    email: "locked.student@test.invalid",
+    role: "STUDENT",
+    status: "LOCKED",
+    department: "ARCHITECTURE",
+    academicLevelId: "lvl_1",
+    academicLevel: { id: "lvl_1", name: "الفرقة الأولى", slug: "first" },
+  },
+  admin_real: {
+    id: "admin_real",
+    name: "Platform Admin",
+    email: "ahmadmhmd23456@gmail.com",
+    role: "ADMIN",
+    status: "ACTIVE",
+    department: "GENERAL",
+    academicLevelId: "lvl_1",
+    academicLevel: { id: "lvl_1", name: "إعدادي", slug: "prep" },
+  },
+};
+
+const subjects = {
+  subj_owned: {
+    id: "subj_owned",
+    name: "تصميم معماري 1",
+    price: 300,
+    isActive: true,
+    department: "ARCHITECTURE",
+    academicLevelId: "lvl_1",
+    academicLevel: { id: "lvl_1", name: "الفرقة الأولى", slug: "first" },
+    lessons: [
+      {
+        id: "lesson_owned",
+        title: "الحصة 1",
+        isPublished: true,
+        publishAt: new Date("2025-01-01"),
+        order: 1,
+        videos: [
+          {
+            id: "vid_owned",
+            title: "فيديو التصميم",
+            provider: "YOUTUBE",
+            videoId: "dQw4w9WgXcQ",
+            isPreviewFree: false,
+            durationSeconds: 600,
+          },
+        ],
+        files: [
+          {
+            id: "file_owned",
+            title: "شيت التصميم",
+            s3Key: "pdfs/arch-1.pdf",
+            isPreviewFree: false,
+            fileSize: 1024,
+          },
+        ],
+        exams: [],
+      },
+    ],
+  },
+  subj_locked: {
+    id: "subj_locked",
+    name: "إنشاء معماري 1",
+    price: 300,
+    isActive: true,
+    department: "ARCHITECTURE",
+    academicLevelId: "lvl_1",
+    academicLevel: { id: "lvl_1", name: "الفرقة الأولى", slug: "first" },
+    lessons: [
+      {
+        id: "lesson_locked",
+        title: "الحصة السرية",
+        isPublished: true,
+        publishAt: new Date("2025-01-01"),
+        order: 1,
+        videos: [
+          {
+            id: "vid_locked",
+            title: "فيديو الإنشاء",
+            provider: "BUNNY",
+            videoId: "secret-bunny-guid",
+            isPreviewFree: false,
+            durationSeconds: 900,
+          },
+        ],
+        files: [
+          {
+            id: "file_locked",
+            title: "ملزمة الإنشاء",
+            s3Key: "pdfs/secret-const.pdf",
+            isPreviewFree: false,
+            fileSize: 2048,
+          },
+        ],
+        exams: [],
+      },
+    ],
+  },
+};
+
+const videos = {
+  vid_owned: {
+    ...subjects.subj_owned.lessons[0].videos[0],
+    lesson: { ...subjects.subj_owned.lessons[0], subjectId: "subj_owned", subject: subjects.subj_owned },
+  },
+  vid_locked: {
+    ...subjects.subj_locked.lessons[0].videos[0],
+    lesson: { ...subjects.subj_locked.lessons[0], subjectId: "subj_locked", subject: subjects.subj_locked },
+  },
+};
+
+const files = {
+  file_locked: {
+    ...subjects.subj_locked.lessons[0].files[0],
+    lesson: { ...subjects.subj_locked.lessons[0], subjectId: "subj_locked", subject: subjects.subj_locked },
+  },
+};
+
+const exams = {
+  exam_locked: {
+    id: "exam_locked",
+    title: "امتحان الإنشاء",
+    subjectId: "subj_locked",
+    isPublished: true,
+    maxAttempts: 2,
+    durationMinutes: 30,
+    passScore: 50,
+    passMarks: 5,
+    totalMarks: 10,
+    questionsToSelect: 1,
+    windowStartTime: new Date("2024-01-01"),
+    windowEndTime: new Date("2028-01-01"),
+    showAnswersPolicy: "AFTER_SUBMIT",
+    subject: subjects.subj_locked,
+    lesson: subjects.subj_locked.lessons[0],
+    attempts: [],
+  },
+  exam_owned: {
+    id: "exam_owned",
+    title: "امتحان التصميم",
+    subjectId: "subj_owned",
+    isPublished: true,
+    maxAttempts: 2,
+    durationMinutes: 30,
+    passMarks: 5,
+    totalMarks: 10,
+    questionsToSelect: 2,
+    windowStartTime: new Date("2024-01-01"),
+    windowEndTime: new Date("2028-01-01"),
+    showAnswersPolicy: "AFTER_SUBMIT",
+    subject: subjects.subj_owned,
+    lesson: subjects.subj_owned.lessons[0],
+    attempts: [],
+  },
+};
+
+const questionsBank = [
+  {
+    id: "q_owned_1",
+    subjectId: "subj_owned",
+    text: "سؤال معماري 1",
+    type: "MCQ",
+    points: 5,
+    correctAnswer: "opt_b",
+    explanation: "توضيح سري جداً",
+    options: [
+      { id: "opt_a", text: "خطأ", isCorrect: false },
+      { id: "opt_b", text: "صواب", isCorrect: true },
+    ],
+  },
+  {
+    id: "q_owned_2",
+    subjectId: "subj_owned",
+    text: "سؤال معماري 2",
+    type: "MCQ",
+    points: 5,
+    correctAnswer: "opt_a",
+    explanation: "توضيح آخر سري",
+    options: [
+      { id: "opt_a", text: "صواب", isCorrect: true },
+      { id: "opt_b", text: "خطأ", isCorrect: false },
+    ],
+  },
+];
+
+const purchases = [
+  {
+    id: "pur_1",
+    userId: "student_sub",
+    subjectId: "subj_owned",
+    status: "COMPLETED",
+    amount: 300,
+    transactionId: "tx_already_used_99",
+    gatewayOrderId: "order_orig_1",
+  },
+];
+
+const attempts = {
+  att_sub: {
+    id: "att_sub",
+    userId: "student_sub",
+    examId: "exam_locked",
+    status: "IN_PROGRESS",
+    submittedAt: null,
+    serverDueTime: new Date(Date.now() + 300_000),
+    submittedAnswers: {},
+    assignedQuestions: [],
+    score: null,
+    exam: exams.exam_locked,
+    user: users.student_sub,
+  },
+  att_expired: {
+    id: "att_expired",
+    userId: "student_sub",
+    examId: "exam_owned",
+    status: "IN_PROGRESS",
+    submittedAt: null,
+    startedAt: new Date(Date.now() - 2_400_000),
+    serverDueTime: new Date(Date.now() - 120_000), // انتهى قبل دقيقتين على الخادم
+    submittedAnswers: { q_owned_1: "opt_b", q_owned_2: "opt_b" }, // سؤال واحد صح (5 درجات)
+    assignedQuestions: [
+      { id: "q_owned_1", text: "سؤال معماري 1", type: "MCQ", points: 5, options: [{ id: "opt_a", text: "خطأ" }, { id: "opt_b", text: "صواب" }] },
+      { id: "q_owned_2", text: "سؤال معماري 2", type: "MCQ", points: 5, options: [{ id: "opt_a", text: "صواب" }, { id: "opt_b", text: "خطأ" }] },
+    ],
+    score: null,
+    isPassed: null,
+    tabSwitchCount: 0,
+    exam: exams.exam_owned,
+    user: users.student_sub,
+  },
+};
+
+let capturedOrderAmount = null;
+const recordedAudits = [];
+
+// Prime module cache mocks for next-auth, prisma, and paymob
+const nextAuthPath = require.resolve("next-auth");
+require.cache[nextAuthPath] = {
+  id: nextAuthPath,
+  filename: nextAuthPath,
+  loaded: true,
+  exports: {
+    __esModule: true,
+    default: () => () => {},
+    getServerSession: async () => mockSession,
+  },
+};
+
+const authPath = path.join(ROOT, "src/lib/auth.ts");
+require.cache[authPath] = {
+  id: authPath,
+  filename: authPath,
+  loaded: true,
+  exports: {
+    __esModule: true,
+    authOptions: {},
+    isPlatformAdmin: (email) => email === "ahmadmhmd23456@gmail.com",
+  },
+};
+
+let lastSubjectFindArgs = null;
+
+function applyPrismaSelect(obj, select) {
+  if (!obj || !select) return obj;
+  const out = {};
+  for (const [key, val] of Object.entries(select)) {
+    if (!val) continue;
+    if (val === true) {
+      out[key] = obj[key];
+    } else if (typeof val === "object" && Array.isArray(obj[key])) {
+      out[key] = obj[key].map((item) => applyPrismaSelect(item, val.select || val));
+    } else if (typeof val === "object" && obj[key] && typeof obj[key] === "object") {
+      out[key] = applyPrismaSelect(obj[key], val.select || val);
+    }
+  }
+  return out;
+}
+
+const platformSettingsStore = {};
+
+const prismaMock = {
+  user: {
+    findUnique: async ({ where }) => users[where.id] || null,
+    findFirst: async () => null,
+    findMany: async () => [],
+  },
+  subject: {
+    findUnique: async (args) => {
+      lastSubjectFindArgs = args;
+      const found = subjects[args.where.id];
+      return found ? applyPrismaSelect(found, args.select) : null;
+    },
+    findMany: async () => Object.values(subjects),
+  },
+  purchase: {
+    findUnique: async ({ where }) =>
+      purchases.find((p) => (where.transactionId ? p.transactionId === where.transactionId : p.id === where.id)) ||
+      null,
+    findFirst: async ({ where }) =>
+      purchases.find(
+        (p) =>
+          (!where.userId || p.userId === where.userId) &&
+          (!where.subjectId || p.subjectId === where.subjectId) &&
+          (!where.status || p.status === where.status)
+      ) || null,
+    findMany: async ({ where }) =>
+      purchases.filter((p) => (!where?.userId || p.userId === where.userId)),
+    create: async ({ data }) => ({ id: "pur_new", ...data }),
+    upsert: async ({ create }) => ({ id: "pur_upserted", ...create }),
+  },
+  video: { findUnique: async ({ where }) => videos[where.id] || null },
+  file: { findUnique: async ({ where }) => files[where.id] || null },
+  videoProgress: { findUnique: async () => null, findMany: async () => [], upsert: async () => ({}) },
+  exam: {
+    findUnique: async ({ where }) => {
+      const ex = exams[where.id];
+      if (!ex) return null;
+      return { ...ex, attempts: [] };
+    },
+  },
+  question: {
+    findMany: async ({ where }) =>
+      questionsBank.filter(
+        (q) =>
+          (!where?.subjectId || q.subjectId === where.subjectId) &&
+          (!where?.id?.in || where.id.in.includes(q.id))
+      ),
+  },
+  platformSetting: {
+    findUnique: async ({ where }) =>
+      platformSettingsStore[where.key]
+        ? { key: where.key, value: platformSettingsStore[where.key] }
+        : null,
+    upsert: async ({ where, update, create }) => {
+      const value = update?.value ?? create?.value;
+      platformSettingsStore[where.key] = value;
+      return { key: where.key, value };
+    },
+  },
+  examAttempt: {
+    findUnique: async ({ where }) => attempts[where.id] || null,
+    findFirst: async ({ where }) => {
+      const a = attempts[where.id];
+      if (!a) return null;
+      if (where.userId && a.userId !== where.userId) return null;
+      return a;
+    },
+    create: async ({ data }) => {
+      const id = "att_new_" + Object.keys(attempts).length;
+      const created = { id, startedAt: new Date(), ...data, exam: exams[data.examId], user: users[data.userId] };
+      attempts[id] = created;
+      return created;
+    },
+    update: async ({ where, data }) => {
+      const a = attempts[where.id];
+      Object.assign(a, {
+        ...data,
+        tabSwitchCount: data.tabSwitchCount?.increment ? (a.tabSwitchCount || 0) + 1 : a.tabSwitchCount,
+      });
+      return a;
+    },
+    findMany: async () => [],
+  },
+  auditLog: {
+    create: async ({ data }) => {
+      recordedAudits.push(data);
+      return { id: "aud_" + recordedAudits.length, ...data };
+    },
+  },
+};
+
+const prismaPath = path.join(ROOT, "src/lib/prisma.ts");
+require.cache[prismaPath] = {
+  id: prismaPath,
+  filename: prismaPath,
+  loaded: true,
+  exports: { __esModule: true, default: prismaMock },
+};
+
+const realPaymob = require(path.join(ROOT, "src/lib/paymob.ts"));
+const paymobPath = path.join(ROOT, "src/lib/paymob.ts");
+require.cache[paymobPath] = {
+  id: paymobPath,
+  filename: paymobPath,
+  loaded: true,
+  exports: {
+    ...realPaymob,
+    createPaymobOrder: async (params) => {
+      capturedOrderAmount = params.amountEgp;
+      return {
+        orderId: "mock_order_999",
+        paymentUrl: "https://accept.paymob.com/api/acceptance/iframes/1?payment_token=tok",
+      };
+    },
+  },
+};
+
+const coursesSubjectRoute = require(path.join(ROOT, "src/app/api/student/courses/[subjectId]/route.ts"));
+const signVideoRoute = require(path.join(ROOT, "src/app/api/media/sign-video/route.ts"));
+const signPdfRoute = require(path.join(ROOT, "src/app/api/media/sign-pdf/route.ts"));
+const videoProgressRoute = require(path.join(ROOT, "src/app/api/video/progress/route.ts"));
+const examStartRoute = require(path.join(ROOT, "src/app/api/exams/start/route.ts"));
+const examSaveRoute = require(path.join(ROOT, "src/app/api/exams/save/route.ts"));
+const examSubmitRoute = require(path.join(ROOT, "src/app/api/exams/submit/route.ts"));
+const examReviewRoute = require(path.join(ROOT, "src/app/api/exams/review/route.ts"));
+const checkoutRoute = require(path.join(ROOT, "src/app/api/purchases/checkout/route.ts"));
+const adminPaymentsRoute = require(path.join(ROOT, "src/app/api/admin/payments/route.ts"));
+const adminExamPdfRoute = require(path.join(ROOT, "src/app/api/admin/exams/pdf-questions/route.ts"));
+const examPdfLib = require(path.join(ROOT, "src/lib/exam-pdf.ts"));
+const onboardingRoute = require(path.join(ROOT, "src/app/api/auth/onboarding/route.ts"));
+const captureBanRoute = require(path.join(ROOT, "src/app/api/security/capture-ban/route.ts"));
+const videoHelperLib = require(path.join(ROOT, "src/lib/video-helper.ts"));
+const whatsappLib = require(path.join(ROOT, "src/lib/whatsapp.ts"));
+const paymobWebhookRoute = require(path.join(ROOT, "src/app/api/webhooks/paymob/route.ts"));
+
+function makeReq(url, method = "GET", body = undefined) {
+  return new NextRequest(new URL(url, "http://127.0.0.1:3000"), {
+    method,
+    headers: { "Content-Type": "application/json", "x-forwarded-for": "10.10.0.1" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+test("Unsubscribed student gets 403 and no video/PDF/questions", async () => {
+  mockSession = { user: { id: "student_unsub", role: "STUDENT", status: "ACTIVE" } };
+
+  const videoRes = await signVideoRoute.POST(makeReq("/api/media/sign-video", "POST", { videoId: "vid_locked" }));
+  assert.equal(videoRes.status, 403);
+  assert.match(videoRes.headers.get("cache-control") || "", /private, no-store/);
+  const videoBody = await videoRes.json();
+  assert.equal(videoBody.signedUrl, undefined);
+
+  const pdfRes = await signPdfRoute.POST(makeReq("/api/media/sign-pdf", "POST", { fileId: "file_locked" }));
+  assert.equal(pdfRes.status, 403);
+  const pdfBody = await pdfRes.json();
+  assert.equal(pdfBody.presignedUrl, undefined);
+
+  const examRes = await examStartRoute.POST(makeReq("/api/exams/start", "POST", { examId: "exam_locked" }));
+  assert.equal(examRes.status, 403);
+  const examBody = await examRes.json();
+  assert.equal(examBody.questions, undefined);
+});
+
+test("Subscribed student accesses ONLY own subject; changing IDs (IDOR) is blocked", async () => {
+  mockSession = { user: { id: "student_sub", role: "STUDENT", status: "ACTIVE" } };
+
+  // Owned subject works & omits raw provider / s3Key / videoId
+  const ownedRes = await coursesSubjectRoute.GET(makeReq("/api/student/courses/subj_owned"), {
+    params: Promise.resolve({ subjectId: "subj_owned" }),
+  });
+  assert.equal(ownedRes.status, 200);
+  assert.match(ownedRes.headers.get("cache-control") || "", /private, no-store/);
+  const ownedJson = await ownedRes.json();
+  assert.equal(ownedJson.id, "subj_owned");
+  assert.equal(ownedJson.lessons[0].videos[0].videoId, undefined);
+  assert.equal(ownedJson.lessons[0].videos[0].provider, undefined);
+  assert.equal(ownedJson.lessons[0].files[0].s3Key, undefined);
+  assert.equal(lastSubjectFindArgs?.select?.lessons?.select?.videos?.select?.videoId, undefined);
+
+  // Accessing another non-purchased subject returns 403 & zero content leaked
+  const otherRes = await coursesSubjectRoute.GET(makeReq("/api/student/courses/subj_locked"), {
+    params: Promise.resolve({ subjectId: "subj_locked" }),
+  });
+  assert.equal(otherRes.status, 403);
+  const otherJson = await otherRes.json();
+  assert.equal(otherJson.lessons, undefined);
+
+  // Direct ID tampering on media/progress/exam endpoints for unpurchased subject returns 403
+  const stealVideo = await signVideoRoute.POST(makeReq("/api/media/sign-video", "POST", { videoId: "vid_locked" }));
+  assert.equal(stealVideo.status, 403);
+
+  const stealProgress = await videoProgressRoute.POST(
+    makeReq("/api/video/progress", "POST", { videoId: "vid_locked", positionSeconds: 120 })
+  );
+  assert.equal(stealProgress.status, 403);
+
+  const stealSave = await examSaveRoute.POST(
+    makeReq("/api/exams/save", "POST", { attemptId: "att_sub", answers: { q1: "A" } })
+  );
+  assert.equal(stealSave.status, 403);
+
+  // Student B trying to save or review Student A's attemptId -> 403
+  mockSession = { user: { id: "student_unsub", role: "STUDENT", status: "ACTIVE" } };
+  const idorSave = await examSaveRoute.POST(
+    makeReq("/api/exams/save", "POST", { attemptId: "att_sub", answers: { q1: "A" } })
+  );
+  assert.equal(idorSave.status, 403);
+  const idorReview = await examReviewRoute.GET(makeReq("/api/exams/review?attemptId=att_sub"));
+  assert.equal(idorReview.status, 403);
+});
+
+test("Regular student cannot access Admin routes (403)", async () => {
+  mockSession = { user: { id: "student_sub", role: "STUDENT", status: "ACTIVE" } };
+
+  const adminGet = await adminPaymentsRoute.GET();
+  assert.equal(adminGet.status, 403);
+  assert.match(adminGet.headers.get("cache-control") || "", /private, no-store/);
+
+  const adminPost = await adminPaymentsRoute.POST(
+    makeReq("/api/admin/payments", "POST", {
+      userId: "student_sub",
+      subjectId: "subj_locked",
+      status: "COMPLETED",
+    })
+  );
+  assert.equal(adminPost.status, 403);
+});
+
+test("Checkout ignores client price/status/role tampering and computes price server-side", async () => {
+  mockSession = { user: { id: "student_unsub", role: "STUDENT", status: "ACTIVE" } };
+  capturedOrderAmount = null;
+
+  const res = await checkoutRoute.POST(
+    makeReq("/api/purchases/checkout", "POST", {
+      subjectId: "subj_locked",
+      paymentMethod: "CARD",
+      price: 1,
+      amount: 0,
+      paid: true,
+      status: "COMPLETED",
+      role: "ADMIN",
+    })
+  );
+
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(capturedOrderAmount, 300, "Server must enforce catalog price (300), ignoring client price=1");
+  assert.equal(data.status, undefined);
+});
+
+test("Paymob webhook rejects reused transactionId across orders (409 Anti-Replay)", async () => {
+  const crypto = require("node:crypto");
+  process.env.PAYMOB_HMAC_SECRET = "unit_test_paymob_hmac";
+
+  const obj = {
+    amount_cents: 30000,
+    created_at: "2026-11-28T00:00:00Z",
+    currency: "EGP",
+    error_occured: false,
+    has_parent_transaction: false,
+    id: "tx_already_used_99",
+    integration_id: 1,
+    is_3d_secure: true,
+    is_auth: false,
+    is_capture: false,
+    is_refunded: false,
+    is_standalone_payment: true,
+    is_voided: false,
+    order: { id: "order_attacker_new" },
+    owner: 1,
+    pending: false,
+    source_data: { pan: "1234", sub_type: "MasterCard", type: "card" },
+    success: true,
+  };
+
+  const keys = [
+    "amount_cents", "created_at", "currency", "error_occured", "has_parent_transaction",
+    "id", "integration_id", "is_3d_secure", "is_auth", "is_capture", "is_refunded",
+    "is_standalone_payment", "is_voided", "order.id", "owner", "pending",
+    "source_data.pan", "source_data.sub_type", "source_data.type", "success",
+  ];
+  const concatenated = keys
+    .map((k) => k.split(".").reduce((acc, part) => (acc ? acc[part] : undefined), obj))
+    .join("");
+  const validHmac = crypto
+    .createHmac("sha512", process.env.PAYMOB_HMAC_SECRET)
+    .update(concatenated)
+    .digest("hex");
+
+  const replayRes = await paymobWebhookRoute.POST(
+    makeReq(`/api/webhooks/paymob?hmac=${validHmac}`, "POST", { obj })
+  );
+  assert.equal(replayRes.status, 409);
+  const body = await replayRes.json();
+  assert.match(body.error, /Transaction ID already associated/);
+});
+
+test("Exam grading & answer-key isolation: answers are NEVER sent to browser, grading runs on server", async () => {
+  mockSession = { user: { id: "student_sub", role: "STUDENT", status: "ACTIVE" } };
+
+  // 1. Start exam -> must return questions WITHOUT correctAnswer / isCorrect / explanation, plus serverNow
+  const startRes = await examStartRoute.POST(makeReq("/api/exams/start", "POST", { examId: "exam_owned" }));
+  assert.equal(startRes.status, 200);
+  const startData = await startRes.json();
+  assert.ok(startData.serverNow);
+  assert.ok(startData.remainingSeconds > 1700 && startData.remainingSeconds <= 1800);
+  for (const q of startData.assignedQuestions) {
+    assert.equal(q.correctAnswer, undefined);
+    assert.equal(q.explanation, undefined);
+    for (const opt of q.options) {
+      assert.equal(opt.isCorrect, undefined);
+      assert.equal(opt.isCorrectOption, undefined);
+    }
+  }
+
+  // 2. Submit exam with forged score/isPassed/isTimedOut -> server grades real answers (only 1 right = 5 marks) & strips answer keys
+  const submitRes = await examSubmitRoute.POST(
+    makeReq("/api/exams/submit", "POST", {
+      attemptId: startData.attemptId,
+      answers: { q_owned_1: "opt_b", q_owned_2: "opt_b" },
+      score: 999,
+      isPassed: true,
+      isTimedOut: false,
+    })
+  );
+  assert.equal(submitRes.status, 200);
+  const submitData = await submitRes.json();
+  assert.equal(submitData.score, 5, "Score must be computed exclusively on server");
+  for (const rq of submitData.review.reviewQuestions) {
+    assert.equal(rq.correctAnswer, undefined, "correctAnswer must never be sent to browser");
+    assert.equal(rq.correctAnswerText, undefined, "correctAnswerText must never be sent to browser");
+    assert.equal(rq.explanation, undefined, "explanation must not expose solution key");
+    for (const opt of rq.options) {
+      assert.equal(opt.isCorrectOption, undefined, "isCorrectOption must never be sent to browser");
+    }
+  }
+});
+
+test("Exam server timer enforces deadline: expired save closes attempt & submit ignores late client answers", async () => {
+  mockSession = { user: { id: "student_sub", role: "STUDENT", status: "ACTIVE" } };
+
+  // Late save on already-expired attempt triggers server-side timeout & grading of pre-deadline saved answers
+  const saveRes = await examSaveRoute.POST(
+    makeReq("/api/exams/save", "POST", {
+      attemptId: "att_expired",
+      answers: { q_owned_1: "opt_b", q_owned_2: "opt_a" },
+    })
+  );
+  const saveData = await saveRes.json();
+  assert.equal(saveData.timedOut, true);
+  assert.equal(saveData.remainingSeconds, 0);
+  assert.equal(attempts.att_expired.status, "TIMED_OUT");
+  assert.equal(attempts.att_expired.score, 5, "Server must ignore late answer q_owned_2=opt_a after serverDueTime");
+});
+
+test("Exam PDF extraction API enforces Admin-only auth, validates PDF magic bytes, and isolates exam PDF pool", async () => {
+  // 1. Non-admin student blocked with 403
+  mockSession = { user: { id: "student_sub", role: "STUDENT", status: "ACTIVE" } };
+  const forbiddenRes = await adminExamPdfRoute.POST(makeReq("/api/admin/exams/pdf-questions", "POST"));
+  assert.equal(forbiddenRes.status, 403);
+
+  // 2. Validate PDF magic header & normalization helpers
+  assert.equal(examPdfLib.validatePdfBuffer(Buffer.from("not-a-pdf")).valid, false);
+  assert.equal(examPdfLib.validatePdfBuffer(Buffer.from("%PDF-1.7 valid")).valid, true);
+
+  const normalized = examPdfLib.normalizeExtractedQuestions(
+    [
+      {
+        text: "ما هي وحدة القوة؟",
+        options: [
+          { id: "A", text: "جول" },
+          { id: "B", text: "نيوتن" },
+          { id: "C", text: "وات" },
+          { id: "D", text: "باسكال" },
+        ],
+        correctAnswer: "b",
+      },
+    ],
+    2
+  );
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0].correctAnswer, "B");
+  assert.equal(normalized[0].points, 2);
+
+  // 3. Dedicated EXAM_PDF_POOL restricts random selection exclusively to that exam's PDF pool
+  platformSettingsStore["EXAM_PDF_POOL:exam_owned"] = JSON.stringify({
+    fileName: "sheet1.pdf",
+    questionIds: ["q_owned_2"],
+    extractedCount: 1,
+    updatedAt: new Date().toISOString(),
+  });
+  exams.exam_owned.attempts = [];
+  const pooledStart = await examStartRoute.POST(makeReq("/api/exams/start", "POST", { examId: "exam_owned" }));
+  assert.equal(pooledStart.status, 200);
+  const pooledData = await pooledStart.json();
+  assert.equal(pooledData.assignedQuestions.length, 1);
+  assert.equal(pooledData.assignedQuestions[0].id, "q_owned_2");
+});
+
+test("Hardening checks: LOCKED account cannot self-activate via onboarding, XSS URLs & SSRF hooks blocked", async () => {
+  // 1. LOCKED user blocked at requireAuth() on onboarding
+  mockSession = { user: { id: "student_locked", role: "STUDENT", status: "LOCKED" } };
+  const lockedOnboarding = await onboardingRoute.POST(
+    makeReq("/api/auth/onboarding", "POST", {
+      name: "Locked Attacker",
+      phone: "01012349999",
+      academicLevelId: "lvl_1",
+    })
+  );
+  assert.equal(lockedOnboarding.status, 403);
+
+  // 2. Unauthenticated capture-ban blocked with 401 + no-store
+  mockSession = null;
+  const unauthBan = await captureBanRoute.POST(makeReq("/api/security/capture-ban", "POST", {}));
+  assert.equal(unauthBan.status, 401);
+  assert.match(unauthBan.headers.get("cache-control") || "", /private, no-store/);
+
+  // 3. XSS javascript: URL in DIRECT video provider throws
+  assert.throws(() => videoHelperLib.generateVideoEmbedUrl("DIRECT", "javascript:alert(1)"));
+
+  // 4. SSRF private/loopback/metadata URLs rejected for WhatsApp custom webhook
+  assert.equal(whatsappLib.isSafePublicWebhookUrl("http://127.0.0.1:8080/hook"), false);
+  assert.equal(whatsappLib.isSafePublicWebhookUrl("https://169.254.169.254/latest/meta-data"), false);
+  assert.equal(whatsappLib.isSafePublicWebhookUrl("https://192.168.1.1/api"), false);
+  assert.equal(whatsappLib.isSafePublicWebhookUrl("https://api.whatsapp-gateway.example.com/send"), true);
+});

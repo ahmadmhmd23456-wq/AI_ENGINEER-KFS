@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
+import { buildRateLimitHeaders, consumeRateLimit } from "@/lib/rate-limiter";
+import { extractRequestMeta } from "@/lib/audit";
 import { encryptForUser, decryptForUser } from "@/lib/ai-crypto";
 import {
   getStudentLearningContext,
@@ -18,12 +19,9 @@ export const maxDuration = 60;
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
-
-    if (!userId) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
+    const { error, user: authUser } = await requireAuth();
+    if (error || !authUser) return error!;
+    const userId = authUser.id;
 
     const context = await getStudentLearningContext(userId);
     if (!context) {
@@ -153,17 +151,27 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
+    const { error, user: authUser } = await requireAuth();
+    if (error || !authUser) return error!;
+    const userId = authUser.id;
 
-    if (!userId) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
-
+    const { ipAddress, userAgent } = extractRequestMeta(req);
     const body = await req.json();
     const { action } = body;
 
     if (action === "CHAT") {
+      const chatRate = consumeRateLimit({
+        bucket: "ai_chat",
+        key: `${userId}:${ipAddress}`,
+        maxRequests: 25,
+        windowMs: 5 * 60 * 1000,
+      });
+      if (!chatRate.allowed) {
+        return NextResponse.json(
+          { error: "اهدى شوية يا هندسة، استنى لحظات قبل ما تبعت رسائل تانية." },
+          { status: 429, headers: buildRateLimitHeaders(chatRate) }
+        );
+      }
       const messageText = String(body.message || "").trim();
       const rawSticker = typeof body.sticker === "string" ? body.sticker.trim() : "";
       const userSticker = STICKER_MAP.has(rawSticker) ? rawSticker : null;
@@ -239,12 +247,6 @@ export async function POST(req: NextRequest) {
                 : ""),
           };
         });
-
-      const ipAddress =
-        req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-        req.headers.get("x-real-ip") ||
-        "unknown";
-      const userAgent = req.headers.get("user-agent") || "web-chat";
 
       const result = await generateAiCompanionReply({
         userId,
@@ -406,6 +408,18 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "SEND_PHONE_REMINDER") {
+      const waRate = consumeRateLimit({
+        bucket: "ai_whatsapp_reminder",
+        key: `${userId}:${ipAddress}`,
+        maxRequests: 3,
+        windowMs: 15 * 60 * 1000,
+      });
+      if (!waRate.allowed) {
+        return NextResponse.json(
+          { error: "تم الوصول للحد المسموح لتذكيرات الهاتف، يرجى المحاولة لاحقاً." },
+          { status: 429, headers: buildRateLimitHeaders(waRate) }
+        );
+      }
       const res = await sendPhoneReminderToStudent(userId, body.customMessage);
       if (!res.phone) {
         return NextResponse.json(

@@ -161,6 +161,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "إجراء غير معروف" }, { status: 400 });
   } catch (error: any) {
     console.error("Admin Lessons Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "فشل حفظ بيانات الدرس" }, { status: 500 });
   }
 }

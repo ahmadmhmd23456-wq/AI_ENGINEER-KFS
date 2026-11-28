@@ -126,6 +126,7 @@ export default function StudentCoursesPage() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [currentTerm, setCurrentTerm] = useState<1 | 2>(1);
 
   // القسم المعين للطالب من قاعدة البيانات (يُعدّل فقط من خلال الأدمن)
@@ -161,9 +162,24 @@ export default function StudentCoursesPage() {
 
   const fetchCourses = () => {
     setLoading(true);
-    fetch("/api/student/courses")
-      .then((res) => res.json())
+    setFetchError(null);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+    fetch("/api/student/courses", { signal: controller.signal })
+      .then(async (res) => {
+        if (res.status === 401) {
+          window.location.href = "/login";
+          return null;
+        }
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json) {
+          throw new Error(json?.error || "تعذر تحميل قائمة المواد حالياً.");
+        }
+        return json;
+      })
       .then((json) => {
+        if (!json) return;
         setData(json);
         const isPrepUser = json?.user?.academicLevel?.slug === "prep";
         const assignedDept = isPrepUser
@@ -172,7 +188,15 @@ export default function StudentCoursesPage() {
         setSelectedDept(assignedDept);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch((err: any) => {
+        setFetchError(
+          err?.name === "AbortError"
+            ? "انتهت مهلة الاتصال بالخادم بسبب بطء الإنترنت. يرجى إعادة المحاولة."
+            : err?.message || "تعذر الاتصال بالخادم لتحميل موادك الدراسية."
+        );
+        setLoading(false);
+      })
+      .finally(() => clearTimeout(timeoutId));
   };
 
   useEffect(() => {
@@ -181,10 +205,49 @@ export default function StudentCoursesPage() {
 
   if (loading && !data) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="flex flex-col items-center gap-3">
+      <div className="flex items-center justify-center min-h-[60vh] px-4">
+        <div className="flex flex-col items-center gap-3 text-center">
           <RefreshCw className="w-8 h-8 text-blue-500 animate-spin" />
           <p className="text-xs text-slate-400">جاري تحميل موادك الدراسية...</p>
+          <div className="eng-slow-network-hint mt-3 max-w-xs rounded-2xl border border-amber-500/30 bg-slate-900/90 p-4 space-y-2">
+            <p className="text-xs font-bold text-amber-300">الاتصال بطيء أو يستغرق وقتاً طويلاً</p>
+            <p className="text-[11px] text-slate-300">
+              إذا تأخر التحميل على شبكة الموبايل، يمكنك إعادة المحاولة أو تحديث الصفحة.
+            </p>
+            <button
+              type="button"
+              onClick={fetchCourses}
+              className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-500"
+            >
+              إعادة المحاولة الآن
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (fetchError && !data) {
+    return (
+      <div className="max-w-md mx-auto my-12 bg-slate-900 border border-rose-500/35 rounded-3xl p-6 text-center space-y-4" dir="rtl">
+        <h2 className="text-base font-bold text-rose-300">تعذر تحميل المواد الدراسية</h2>
+        <p className="text-xs text-slate-300 leading-relaxed">{fetchError}</p>
+        <div className="flex flex-col sm:flex-row gap-2 justify-center">
+          <button
+            type="button"
+            onClick={fetchCourses}
+            className="py-2.5 px-5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>إعادة المحاولة</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="py-2.5 px-5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold"
+          >
+            تحديث الصفحة
+          </button>
         </div>
       </div>
     );
@@ -635,12 +698,10 @@ export default function StudentCoursesPage() {
                 type="button"
                 onClick={() => {
                   playCyberClick();
-                  const studentName = data?.user?.name || "";
-                  const studentPhone = data?.user?.phone || "";
                   const msg =
                     activationMode === "BUNDLE"
-                      ? `السلام عليكم، تم تحويل رسوم عرض كل المواد بالكامل (${BUNDLE_PRICE} ج.م) على رقم (01002051553 - sobhy m) وأرغب في تفعيل العرض لحسابي على منصة هندسة.\nاسمي: ${studentName}\nرقم هاتفي: ${studentPhone}`
-                      : `السلام عليكم، تم تحويل رسوم مادة واحدة (${selectedSubjectToBuy?.name || ""} - ${selectedSubjectToBuy?.price || 300} ج.م) على رقم (01002051553 - sobhy m) وأرغب في تفعيل المادة لحسابي على منصة هندسة.\nاسمي: ${studentName}\nرقم هاتفي: ${studentPhone}`;
+                      ? "السلام عليكم، أرغب في تفعيل باقة عرض كل المواد على منصة هندسة بعد التحويل."
+                      : "السلام عليكم، أرغب في تفعيل مادة دراسية على منصة هندسة بعد التحويل.";
                   const url = `https://wa.me/201002051553?text=${encodeURIComponent(msg)}`;
                   window.open(url, "_blank");
                 }}

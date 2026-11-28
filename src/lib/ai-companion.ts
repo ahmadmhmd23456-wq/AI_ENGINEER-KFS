@@ -340,12 +340,11 @@ export async function sendPhoneReminderToStudent(
     },
   });
 
-  const waPhone = formatEgyptianPhone(context.user.phone);
   return {
     sent: delivered,
-    phone: context.user.phone,
+    phone: null,
     messageText,
-    waDirectUrl: `https://wa.me/${waPhone}?text=${encodeURIComponent(messageText)}`,
+    waDirectUrl: null,
   };
 }
 

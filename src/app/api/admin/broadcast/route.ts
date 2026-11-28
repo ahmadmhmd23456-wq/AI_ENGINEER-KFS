@@ -71,8 +71,8 @@ export async function POST(req: NextRequest) {
       totalRecipients: recipients.length,
       message: `تم إرسال الرسالة بنجاح إلى ${sentCount} طالب عبر الواتساب.`,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Broadcast Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "فشل إرسال الرسالة الجماعية" }, { status: 500 });
   }
 }

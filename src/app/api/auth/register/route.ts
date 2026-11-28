@@ -2,29 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
 import { normalizeEgyptianPhone } from "@/lib/arabic-search";
+import { buildRateLimitHeaders, consumeRateLimit } from "@/lib/rate-limiter";
+import { extractRequestMeta, recordAuditEvent } from "@/lib/audit";
+import { NO_STORE_HEADERS } from "@/lib/auth-guard";
+import {
+  DEVICE_COOKIE_NAME,
+  deriveServerDeviceBinding,
+  mintSignedDeviceCookieValue,
+} from "@/lib/device-trust";
 
 // التحقق من صيغة الهاتف المصري: 010, 011, 012, 015
 const EGYPT_PHONE_REGEX = /^01[0125][0-9]{8}$/;
 
 // التحقق من صيغة البريد الإلكتروني
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-// قائمة بأدوات الاختراق والفحص والـ Bots المحظورة
-const SUSPICIOUS_AGENTS = [
-  "manus-user",
-  "curl",
-  "python",
-  "postman",
-  "headless",
-  "phantom",
-  "scrapy",
-  "axios",
-  "go-http-client",
-  "node-fetch",
-  "aiohttp",
-  "sqlmap",
-  "nikto",
-];
 
 // أرقام هواتف وهمية محظورة
 const DUMMY_PHONES = [
@@ -37,9 +28,6 @@ const DUMMY_PHONES = [
   "01505854513",
 ];
 
-// ذاكرة مؤقتة لتقييد معدل طلبات التسجيل (Rate Limiter: حد أقصى 4 حسابات لكل IP كل 15 دقيقة)
-const registrationAttempts = new Map<string, { count: number; resetAt: number }>();
-
 // تنظيف المدخلات من أي أكواد خبيثة (Sanitization)
 function sanitizeText(input: string): string {
   return input
@@ -49,51 +37,30 @@ function sanitizeText(input: string): string {
 
 export async function POST(req: NextRequest) {
   try {
-    const forwarded = req.headers.get("x-forwarded-for");
-    const ipAddress = forwarded ? forwarded.split(",")[0].trim() : "127.0.0.1";
-    const userAgent = req.headers.get("user-agent") || "متصفح غير معروف";
-    const lowerAgent = userAgent.toLowerCase();
+    const { ipAddress, userAgent } = extractRequestMeta(req);
 
-    // 1. حظر أدوات الاختراق والفحص الآلي (Bot Blocker)
-    const isBot = SUSPICIOUS_AGENTS.some((b) => lowerAgent.includes(b));
-    if (isBot) {
-      await prisma.auditLog.create({
-        data: {
-          action: "BOT_ATTACK_BLOCKED",
-          ipAddress,
-          userAgent,
-          reason: `تم حظر أداة فحص أو روبوت مشبوه: ${userAgent}`,
-        },
-      });
+    // 1. تقييد معدل الطلبات حسب الـ IP لمنع هجمات الإغراق والإنشاء الآلي
+    const ipRate = consumeRateLimit({
+      bucket: "auth_register_ip",
+      key: ipAddress,
+      maxRequests: 5,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!ipRate.allowed) {
       return NextResponse.json(
-        { error: "طلب مرفوض: تم اكتشاف استخدام أدوات أتمتة أو فحص غير مصرحة." },
-        { status: 403 }
+        { error: "تم تجاوز الحد المسموح به لطلبات التسجيل. يرجى الانتظار والمحاولة لاحقاً." },
+        { status: 429, headers: buildRateLimitHeaders(ipRate) }
       );
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
 
     // 2. فحص حقل المصيدة (Honeypot) - إذا تم ملؤه بواسطة روبوت يتم الرفض
     if (body.website || body.company || body.url) {
       return NextResponse.json(
         { error: "تم رفض الطلب بواسطة نظام الحماية." },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_HEADERS }
       );
-    }
-
-    // 3. تقييد معدل الطلبات حسب الـ IP لمنع هجمات الإغراق
-    const now = Date.now();
-    const rateData = registrationAttempts.get(ipAddress);
-    if (rateData && now < rateData.resetAt) {
-      if (rateData.count >= 4) {
-        return NextResponse.json(
-          { error: "تم تجاوز الحد المسموح به لإنشاء الحسابات من هذا الجهاز. يرجى الانتظار 15 دقيقة." },
-          { status: 429 }
-        );
-      }
-      rateData.count++;
-    } else {
-      registrationAttempts.set(ipAddress, { count: 1, resetAt: now + 15 * 60 * 1000 });
     }
 
     const {
@@ -167,28 +134,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. التحقق من عدم وجود الجيميل مسبقاً
-    const existingByEmail = await prisma.user.findUnique({
-      where: { email: cleanEmail },
-    });
-    if (existingByEmail) {
-      return NextResponse.json(
-        { error: "هذا الجيميل مسجل بالفعل على المنصة. يرجى تسجيل الدخول مباشرة." },
-        { status: 400 }
-      );
-    }
-
-    // 3. التحقق من عدم وجود الهاتف مسبقاً
-    const existingByPhone = await prisma.user.findUnique({
-      where: { phone: cleanPhone },
-    });
-    if (existingByPhone) {
+    // 2. التحقق من عدم وجود الجيميل أو الهاتف مسبقاً برسالة موحدة لا تكشف وجود أيهما
+    const [existingByEmail, existingByPhone] = await Promise.all([
+      prisma.user.findUnique({ where: { email: cleanEmail }, select: { id: true } }),
+      prisma.user.findUnique({ where: { phone: cleanPhone }, select: { id: true } }),
+    ]);
+    if (existingByEmail || existingByPhone) {
+      await recordAuditEvent({
+        action: "REGISTRATION_CONFLICT",
+        attemptedEmail: cleanEmail,
+        attemptedPhone: cleanPhone,
+        ipAddress,
+        userAgent,
+        reason: "محاولة تسجيل ببيانات موجودة مسبقاً",
+      });
       return NextResponse.json(
         {
           error:
-            "رقم الهاتف هذا مسجل بالفعل لطالب آخر. الحساب مرتبط برقم هاتف واحد فقط.",
+            "تعذر إتمام التسجيل بالبيانات المدخلة. إذا كان لديك حساب مسجل بالفعل يرجى تسجيل الدخول أو استعادة كلمة المرور.",
         },
-        { status: 400 }
+        { status: 400, headers: buildRateLimitHeaders(ipRate) }
       );
     }
 
@@ -226,8 +191,9 @@ export async function POST(req: NextRequest) {
       finalDepartment = normalizedDept;
     }
 
-    // 4. تشفير كلمة المرور بـ Salt قوي (12 جولة bcrypt)
+    // 4. تشفير كلمة المرور بـ Salt قوي (12 جولة bcrypt) وتوليد بصمة مرتبطة بالخادم
     const passwordHash = await bcrypt.hash(password, 12);
+    const serverBoundFingerprint = deriveServerDeviceBinding(cleanFingerprint, userAgent);
 
     // 6. إنشاء حساب الطالب
     const user = await prisma.user.create({
@@ -238,7 +204,7 @@ export async function POST(req: NextRequest) {
         phone: cleanPhone,
         initialPhone: cleanPhone,
         phoneType: cleanPhoneType,
-        initialFingerprint: cleanFingerprint,
+        initialFingerprint: serverBoundFingerprint,
         passwordHash,
         academicLevelId: selectedLevel.id,
         department: finalDepartment,
@@ -248,7 +214,7 @@ export async function POST(req: NextRequest) {
         phoneVerified: new Date(),
         devices: {
           create: {
-            deviceFingerprint: cleanFingerprint,
+            deviceFingerprint: serverBoundFingerprint,
             deviceName: cleanPhoneType,
             deviceModel: cleanPhoneType,
             ipAddress,
@@ -258,38 +224,57 @@ export async function POST(req: NextRequest) {
           },
         },
       },
+      include: {
+        devices: { select: { id: true } },
+      },
     });
 
     // 7. توثيق عملية التسجيل دون تخزين كلمات المرور
-    await prisma.auditLog.create({
-      data: {
-        userId: user.id,
-        action: "STUDENT_REGISTRATION",
-        attemptedEmail: cleanEmail,
-        attemptedPhone: cleanPhone,
-        attemptedFingerprint: cleanFingerprint,
-        attemptedDeviceModel: cleanPhoneType,
-        ipAddress,
-        userAgent,
-        reason: "تسجيل حساب طالب جديد بنجاح",
-      },
+    await recordAuditEvent({
+      userId: user.id,
+      action: "STUDENT_REGISTRATION",
+      attemptedEmail: cleanEmail,
+      attemptedPhone: cleanPhone,
+      attemptedDeviceModel: cleanPhoneType,
+      ipAddress,
+      userAgent,
+      reason: "تسجيل حساب طالب جديد بنجاح",
     });
 
-    return NextResponse.json({
-      success: true,
-      message: "تم إنشاء الحساب بنجاح",
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
+    const response = NextResponse.json(
+      {
+        success: true,
+        message: "تم إنشاء الحساب بنجاح",
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+        },
       },
-    });
+      { headers: buildRateLimitHeaders(ipRate) }
+    );
+
+    const primaryDeviceId = user.devices[0]?.id;
+    if (primaryDeviceId) {
+      response.cookies.set(
+        DEVICE_COOKIE_NAME,
+        mintSignedDeviceCookieValue(primaryDeviceId),
+        {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          path: "/",
+          maxAge: 60 * 60 * 24 * 180,
+        }
+      );
+    }
+
+    return response;
   } catch (error: any) {
     console.error("Registration POST Error:", error?.message || error);
     return NextResponse.json(
       { error: "حدث خطأ غير متوقع أثناء معالجة طلب التسجيل." },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }

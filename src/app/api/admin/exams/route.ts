@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireAdmin } from "@/lib/auth-guard";
+import { NO_STORE_HEADERS, requireAdmin } from "@/lib/auth-guard";
+import { EXAM_PDF_POOL_PREFIX } from "@/lib/exam-pdf";
 
 export async function GET(req: NextRequest) {
   try {
@@ -13,36 +14,61 @@ export async function GET(req: NextRequest) {
     const where: any = {};
     if (subjectId) where.subjectId = subjectId;
 
-    const exams = await prisma.exam.findMany({
-      where,
-      include: {
-        subject: { select: { id: true, name: true, academicLevel: true } },
-        attempts: {
-          include: {
-            user: { select: { id: true, name: true, phone: true } },
+    const [examsRaw, subjects, questions, poolSettings] = await Promise.all([
+      prisma.exam.findMany({
+        where,
+        include: {
+          subject: { select: { id: true, name: true, academicLevel: true } },
+          attempts: {
+            include: {
+              user: { select: { id: true, name: true, phone: true } },
+            },
+            orderBy: { score: "desc" },
           },
-          orderBy: { score: "desc" },
         },
-      },
-      orderBy: { createdAt: "desc" },
-    });
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.subject.findMany({
+        select: { id: true, name: true, code: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.question.findMany({
+        where: subjectId ? { subjectId } : undefined,
+        include: { subject: { select: { name: true } } },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.platformSetting.findMany({
+        where: { key: { startsWith: EXAM_PDF_POOL_PREFIX } },
+      }),
+    ]);
 
-    const subjects = await prisma.subject.findMany({
-      select: { id: true, name: true, code: true },
-      orderBy: { name: "asc" },
-    });
+    const poolMap = new Map<string, { fileName: string; extractedCount: number; updatedAt: string }>();
+    for (const row of poolSettings) {
+      const id = row.key.slice(EXAM_PDF_POOL_PREFIX.length);
+      try {
+        const parsed = JSON.parse(row.value);
+        if (Array.isArray(parsed?.questionIds)) {
+          poolMap.set(id, {
+            fileName: String(parsed.fileName || "exam.pdf"),
+            extractedCount: Number(parsed.extractedCount || parsed.questionIds.length || 0),
+            updatedAt: String(parsed.updatedAt || ""),
+          });
+        }
+      } catch {}
+    }
 
-    // جلب أسئلة بنك الأسئلة
-    const questions = await prisma.question.findMany({
-      where: subjectId ? { subjectId } : undefined,
-      include: { subject: { select: { name: true } } },
-      orderBy: { createdAt: "desc" },
-    });
+    const exams = examsRaw.map((exam) => ({
+      ...exam,
+      pdfPool: poolMap.get(exam.id) || null,
+    }));
 
-    return NextResponse.json({ exams, subjects, questions });
+    return NextResponse.json({ exams, subjects, questions }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     console.error("Admin Exams GET Error:", error);
-    return NextResponse.json({ error: "فشل تحميل الامتحانات" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل تحميل الامتحانات" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }
 
@@ -93,9 +119,12 @@ export async function POST(req: NextRequest) {
       exam = await prisma.exam.create({ data });
     }
 
-    return NextResponse.json({ success: true, exam });
-  } catch (error: any) {
+    return NextResponse.json({ success: true, exam }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
     console.error("Admin Exams POST Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل حفظ بيانات الامتحان" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

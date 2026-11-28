@@ -1,129 +1,141 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions, isPlatformAdmin } from "@/lib/auth";
+import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
 import { createPaymobOrder } from "@/lib/paymob";
-import { sendPaymentSuccessWhatsApp } from "@/lib/whatsapp";
+import { extractRequestMeta, recordAuditEvent } from "@/lib/audit";
+import { buildRateLimitHeaders, consumeRateLimit } from "@/lib/rate-limiter";
+
+const ALLOWED_METHODS = ["CARD", "WALLET", "INSTAPAY"] as const;
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
+    const { error, user: authUser } = await requireAuth();
+    if (error || !authUser) return error!;
 
-    if (!userId) {
-      return NextResponse.json({ error: "غير مصرح، يرجى تسجيل الدخول" }, { status: 401 });
+    const { ipAddress, userAgent } = extractRequestMeta(req);
+    const rateRes = consumeRateLimit({
+      bucket: "checkout",
+      key: `${authUser.id}:${ipAddress}`,
+      maxRequests: 8,
+      windowMs: 10 * 60 * 1000,
+    });
+
+    if (!rateRes.allowed) {
+      return NextResponse.json(
+        { error: "تم تجاوز الحد المسموح به لمحاولات الدفع مؤقتاً. يرجى الانتظار والمحاولة مجدداً." },
+        { status: 429, headers: buildRateLimitHeaders(rateRes) }
+      );
     }
 
-    const { subjectId, paymentMethod, isDemoInstantPay } = await req.json();
+    const body = await req.json().catch(() => ({}));
+    const subjectId = typeof body?.subjectId === "string" ? body.subjectId.trim() : "";
+    const paymentMethod = ALLOWED_METHODS.includes(body?.paymentMethod)
+      ? (body.paymentMethod as "CARD" | "WALLET" | "INSTAPAY")
+      : "CARD";
 
+    if (!subjectId) {
+      return NextResponse.json(
+        { error: "معرف المادة مطلوب" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    // رفض أي محاولة من العميل لفرض السعر أو الحالة أو الصلاحية أو التفعيل الفوري
     const user = await prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: authUser.id },
+      select: { id: true, name: true, email: true, phone: true, status: true },
     });
 
     const subject = await prisma.subject.findUnique({
       where: { id: subjectId },
+      select: { id: true, name: true, price: true, isActive: true },
     });
 
-    if (!user || !subject) {
-      return NextResponse.json({ error: "المستخدم أو المادة غير موجودة" }, { status: 404 });
+    if (!user || !subject || !subject.isActive) {
+      return NextResponse.json(
+        { error: "المستخدم أو المادة غير متاحة" },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
     }
 
     // فحص هل المادة مشتراة بالفعل
     const existing = await prisma.purchase.findFirst({
       where: {
-        userId,
-        subjectId,
+        userId: user.id,
+        subjectId: subject.id,
         status: "COMPLETED",
       },
     });
 
     if (existing) {
-      return NextResponse.json({ error: "أنت مشترك بالفعل في هذه المادة!" }, { status: 400 });
+      return NextResponse.json(
+        { error: "أنت مشترك بالفعل في هذه المادة!" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
     }
 
-    const amount = Number(subject.price);
-
-    const isUserAdmin = isPlatformAdmin(user.email);
-
-    // حظر الثغرة: الدفع الفوري التجريبي محصور فقط وحصرياً للأدمن المعتمد للاختبار
-    if (isUserAdmin && isDemoInstantPay) {
-      const mockTrxId = "TRX_MOCK_" + Date.now();
-      const purchase = await prisma.purchase.upsert({
-        where: {
-          userId_subjectId: { userId, subjectId },
-        },
-        update: {
-          status: "COMPLETED",
-          amount,
-          paymentMethod: paymentMethod || "WALLET",
-          paymentGateway: "PAYMOB",
-          transactionId: mockTrxId,
-        },
-        create: {
-          userId,
-          subjectId,
-          amount,
-          status: "COMPLETED",
-          paymentMethod: paymentMethod || "WALLET",
-          paymentGateway: "PAYMOB",
-          transactionId: mockTrxId,
-        },
-      });
-
-      // إرسال رسالة واتساب للطالب
-      if (user.phone) {
-        await sendPaymentSuccessWhatsApp({
-          phone: user.phone,
-          studentName: user.name,
-          subjectName: subject.name,
-          amount,
-        });
-      }
-
-      return NextResponse.json({
-        success: true,
-        isInstantUnlocked: true,
-        message: "تم تأكيد الدفع وفتح المادة بنجاح!",
-      });
+    // السعر يُحسب حصراً على الخادم من سجل المادة
+    const serverAmount = Number(subject.price);
+    if (!Number.isFinite(serverAmount) || serverAmount <= 0) {
+      return NextResponse.json(
+        { error: "سعر المادة غير صالح حالياً" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
     }
 
-    // بدء العملية مع Paymob
     const paymobOrder = await createPaymobOrder({
-      amountEgp: amount,
+      amountEgp: serverAmount,
       studentName: user.name,
       studentEmail: user.email,
       studentPhone: user.phone || "01000000000",
       subjectName: subject.name,
-      paymentMethod: paymentMethod || "CARD",
+      paymentMethod,
     });
 
     await prisma.purchase.upsert({
       where: {
-        userId_subjectId: { userId, subjectId },
+        userId_subjectId: { userId: user.id, subjectId: subject.id },
       },
       update: {
         status: "PENDING",
-        amount,
+        amount: serverAmount,
         gatewayOrderId: paymobOrder.orderId,
-        paymentMethod: paymentMethod || "CARD",
+        paymentMethod,
+        paymentGateway: "PAYMOB",
       },
       create: {
-        userId,
-        subjectId,
-        amount,
+        userId: user.id,
+        subjectId: subject.id,
+        amount: serverAmount,
         status: "PENDING",
         gatewayOrderId: paymobOrder.orderId,
-        paymentMethod: paymentMethod || "CARD",
+        paymentMethod,
+        paymentGateway: "PAYMOB",
       },
     });
 
-    return NextResponse.json({
-      success: true,
-      paymentUrl: paymobOrder.paymentUrl,
-      orderId: paymobOrder.orderId,
+    await recordAuditEvent({
+      userId: user.id,
+      action: "PAYMENT_CHECKOUT_INITIATED",
+      reason: `بدء طلب دفع Paymob لمادة (${subject.name}) بمبلغ ${serverAmount} ج.م`,
+      ipAddress,
+      userAgent,
     });
-  } catch (error: any) {
+
+    return NextResponse.json(
+      {
+        success: true,
+        paymentUrl: paymobOrder.paymentUrl,
+        orderId: paymobOrder.orderId,
+        amount: serverAmount,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
+  } catch (error) {
     console.error("Checkout Error:", error);
-    return NextResponse.json({ error: error.message || "فشل بدء عملية الدفع" }, { status: 500 });
+    return NextResponse.json(
+      { error: "تعذر بدء عملية الدفع الإلكتروني حالياً. يرجى استخدام التفعيل المعتمد." },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

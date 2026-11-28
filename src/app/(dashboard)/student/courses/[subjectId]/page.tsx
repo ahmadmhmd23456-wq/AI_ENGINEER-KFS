@@ -51,7 +51,11 @@ export default function SubjectContentPage({
 
   useEffect(() => {
     setLoading(true);
-    fetch(`/api/student/courses/${subjectId}`)
+    setError(null);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+    fetch(`/api/student/courses/${subjectId}`, { signal: controller.signal })
       .then((res) => res.json())
       .then((data) => {
         if (data.error === "ACCOUNT_LOCKED") {
@@ -70,27 +74,44 @@ export default function SubjectContentPage({
         }
         setLoading(false);
       })
-      .catch(() => {
-        setError("فشل تحميل محتوى المادة");
+      .catch((err: any) => {
+        setError(
+          err?.name === "AbortError"
+            ? "انتهت مهلة الاتصال بسبب بطء الإنترنت. يرجى إعادة المحاولة."
+            : "فشل تحميل محتوى المادة. تأكد من الاتصال بالإنترنت."
+        );
         setLoading(false);
-      });
-  }, [subjectId]);
+      })
+      .finally(() => clearTimeout(timeoutId));
+
+    return () => {
+      clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [subjectId, router]);
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="flex flex-col items-center gap-3">
+      <div className="flex items-center justify-center min-h-[60vh] px-4">
+        <div className="flex flex-col items-center gap-3 text-center">
           <RefreshCw className="w-8 h-8 text-blue-500 animate-spin" />
           <p className="text-xs text-slate-400">جاري فتح محتويات المادة المشفرة...</p>
+          <div className="eng-slow-network-hint mt-3 max-w-xs rounded-2xl border border-amber-500/30 bg-slate-900/90 p-4 space-y-2">
+            <p className="text-xs font-bold text-amber-300">الاتصال يستغرق وقتاً أطول من المعتاد</p>
+            <a
+              href=""
+              className="inline-block rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white"
+            >
+              إعادة تحميل الصفحة
+            </a>
+          </div>
         </div>
       </div>
     );
   }
 
   if (error) {
-    const studentName = session?.user?.name || "";
-    const studentPhone = (session?.user as any)?.phone || "";
-    const whatsappMsg = `السلام عليكم، أرغب في تفعيل كورس على منصة هندسة بعد التحويل لرقم (01002051553 - sobhy m).\nاسمي: ${studentName}\nرقم هاتفي: ${studentPhone}`;
+    const whatsappMsg = "السلام عليكم، أرغب في تفعيل مادة دراسية على منصة هندسة بعد التحويل.";
     const whatsappUrl = `https://wa.me/201002051553?text=${encodeURIComponent(whatsappMsg)}`;
 
     return (

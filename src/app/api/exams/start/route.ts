@@ -1,20 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
 import { startOrResumeExam } from "@/lib/exam-engine";
 import prisma from "@/lib/prisma";
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
-    const userRole = (session?.user as any)?.role;
+    const { error, user: authUser } = await requireAuth();
+    if (error || !authUser) return error!;
 
-    if (!userId) {
-      return NextResponse.json({ error: "غير مصرح، يرجى تسجيل الدخول" }, { status: 401 });
+    const body = await req.json().catch(() => ({}));
+    const examId = typeof body?.examId === "string" ? body.examId.trim() : "";
+
+    if (!examId) {
+      return NextResponse.json(
+        { error: "معرف الامتحان مطلوب" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
     }
-
-    const { examId } = await req.json();
 
     const exam = await prisma.exam.findUnique({
       where: { id: examId },
@@ -22,14 +24,23 @@ export async function POST(req: NextRequest) {
     });
 
     if (!exam) {
-      return NextResponse.json({ error: "الامتحان غير موجود" }, { status: 404 });
+      return NextResponse.json(
+        { error: "الامتحان غير موجود" },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
     }
 
-    // التحقق من شراء المادة إذا كان طالباً
-    if (userRole !== "ADMIN") {
+    if (authUser.role !== "ADMIN") {
+      if (!exam.isPublished || !exam.subject.isActive) {
+        return NextResponse.json(
+          { error: "هذا الامتحان غير متاح حالياً" },
+          { status: 403, headers: NO_STORE_HEADERS }
+        );
+      }
+
       const purchase = await prisma.purchase.findFirst({
         where: {
-          userId,
+          userId: authUser.id,
           subjectId: exam.subjectId,
           status: "COMPLETED",
         },
@@ -37,25 +48,33 @@ export async function POST(req: NextRequest) {
 
       if (!purchase) {
         return NextResponse.json(
-          { error: "يجب شراء المادة أولاً لدخول الامتحان" },
-          { status: 403 }
+          { error: "يجب الاشتراك في المادة أولاً لدخول الامتحان" },
+          { status: 403, headers: NO_STORE_HEADERS }
         );
       }
     }
 
-    const ipAddress = req.headers.get("x-forwarded-for") || "127.0.0.1";
-    const userAgent = req.headers.get("user-agent") || "Web-Browser";
+    const ipAddress =
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      req.headers.get("x-real-ip") ||
+      "127.0.0.1";
+    const userAgent = (req.headers.get("user-agent") || "Web-Browser").slice(0, 300);
 
     const result = await startOrResumeExam({
       examId,
-      userId,
+      userId: authUser.id,
       ipAddress,
       userAgent,
     });
 
-    return NextResponse.json(result);
+    return NextResponse.json(result, { headers: NO_STORE_HEADERS });
   } catch (error: any) {
     console.error("Start Exam Error:", error);
-    return NextResponse.json({ error: error.message || "فشل بدء الامتحان" }, { status: 400 });
+    const safeMsg =
+      error?.message &&
+      (error.message.includes("الامتحان") || error.message.includes("الأسئلة") || error.message.includes("نافذة"))
+        ? error.message
+        : "فشل بدء الامتحان";
+    return NextResponse.json({ error: safeMsg }, { status: 400, headers: NO_STORE_HEADERS });
   }
 }

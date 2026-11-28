@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireAdmin } from "@/lib/auth-guard";
+import { NO_STORE_HEADERS, requireAdmin } from "@/lib/auth-guard";
 import { buildStudentSearchQuery } from "@/lib/arabic-search";
+import { extractRequestMeta, recordAuditEvent } from "@/lib/audit";
 import bcrypt from "bcryptjs";
 
 export async function GET(req: NextRequest) {
@@ -84,9 +85,10 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { error } = await requireAdmin();
-    if (error) return error;
+    const { error, user: adminUser } = await requireAdmin();
+    if (error || !adminUser) return error!;
 
+    const { ipAddress, userAgent } = extractRequestMeta(req);
     const body = await req.json();
     const {
       userId,
@@ -107,14 +109,19 @@ export async function POST(req: NextRequest) {
 
     // 1. فتح أو إغلاق مادة للطالب (شحن يدوي)
     if (action === "TOGGLE_SUBJECT" && subjectId) {
+      const subject = await prisma.subject.findUnique({ where: { id: subjectId } });
+      if (!subject) {
+        return NextResponse.json({ error: "المادة غير موجودة" }, { status: 404 });
+      }
+
       if (grant) {
-        const subject = await prisma.subject.findUnique({ where: { id: subjectId } });
         await prisma.purchase.upsert({
           where: {
             userId_subjectId: { userId, subjectId },
           },
           update: {
             status: "COMPLETED",
+            amount: subject.price,
             paymentMethod: "MANUAL_GRANT",
             paymentGateway: "MANUAL",
             adminNotes: "شحن وفتح يدوي من لوحة الأدمن",
@@ -122,7 +129,7 @@ export async function POST(req: NextRequest) {
           create: {
             userId,
             subjectId,
-            amount: subject?.price || 0,
+            amount: subject.price,
             status: "COMPLETED",
             paymentMethod: "MANUAL_GRANT",
             paymentGateway: "MANUAL",
@@ -130,12 +137,34 @@ export async function POST(req: NextRequest) {
             adminNotes: "شحن وفتح يدوي من لوحة الأدمن",
           },
         });
-        return NextResponse.json({ success: true, message: "تم فتح وتفعيل المادة للطالب بنجاح!" });
+        await recordAuditEvent({
+          userId,
+          resolvedByUserId: adminUser.id,
+          action: "ADMIN_TOGGLE_SUBJECT_GRANT",
+          reason: `فتح مادة (${subject.name}) بمبلغ ${subject.price} ج.م من لوحة الطلاب`,
+          ipAddress,
+          userAgent,
+        });
+        return NextResponse.json(
+          { success: true, message: "تم فتح وتفعيل المادة للطالب بنجاح!" },
+          { headers: NO_STORE_HEADERS }
+        );
       } else {
         await prisma.purchase.deleteMany({
           where: { userId, subjectId },
         });
-        return NextResponse.json({ success: true, message: "تم قفل المادة عن الطالب بنجاح!" });
+        await recordAuditEvent({
+          userId,
+          resolvedByUserId: adminUser.id,
+          action: "ADMIN_TOGGLE_SUBJECT_REVOKE",
+          reason: `إلغاء وتجميد اشتراك مادة (${subject.name}) عن الطالب`,
+          ipAddress,
+          userAgent,
+        });
+        return NextResponse.json(
+          { success: true, message: "تم قفل المادة عن الطالب بنجاح!" },
+          { headers: NO_STORE_HEADERS }
+        );
       }
     }
 
@@ -144,7 +173,18 @@ export async function POST(req: NextRequest) {
       await prisma.deviceSession.delete({
         where: { id: deviceId },
       });
-      return NextResponse.json({ success: true, message: "تم إزالة الجهاز بنجاح ويمكن للطالب ربط جهاز جديد" });
+      await recordAuditEvent({
+        userId,
+        resolvedByUserId: adminUser.id,
+        action: "ADMIN_DELETE_DEVICE",
+        reason: `حذف جهاز مسجل (${deviceId}) للطالب`,
+        ipAddress,
+        userAgent,
+      });
+      return NextResponse.json(
+        { success: true, message: "تم إزالة الجهاز بنجاح ويمكن للطالب ربط جهاز جديد" },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     // 3. إعادة ضبط كامل أجهزة وبصمات الطالب (Reset All Devices)
@@ -157,13 +197,24 @@ export async function POST(req: NextRequest) {
         data: {
           phoneType: null,
           initialFingerprint: null,
-          status: "ACTIVE", // فك الحظر إن كان مقفولاً بسبب تعارض الأجهزة
+          status: "ACTIVE",
         },
       });
-      return NextResponse.json({
-        success: true,
-        message: "تم مسح جميع الأجهزة وفك الحظر بنجاح، الجهاز القادم سيتم ربطه تلقائياً كجهازه الأساسي.",
+      await recordAuditEvent({
+        userId,
+        resolvedByUserId: adminUser.id,
+        action: "ADMIN_RESET_DEVICES",
+        reason: "إعادة ضبط جميع أجهزة الطالب وفك الحظر",
+        ipAddress,
+        userAgent,
       });
+      return NextResponse.json(
+        {
+          success: true,
+          message: "تم مسح جميع الأجهزة وفك الحظر بنجاح، الجهاز القادم سيتم ربطه تلقائياً كجهازه الأساسي.",
+        },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     // 4. تعديل الحد الأقصى للأجهزة المسموح بها للطالب
@@ -176,7 +227,18 @@ export async function POST(req: NextRequest) {
         where: { id: userId },
         data: { maxAllowedDevices: num },
       });
-      return NextResponse.json({ success: true, message: `تم تحديث الحد الأقصى للأجهزة إلى (${num})` });
+      await recordAuditEvent({
+        userId,
+        resolvedByUserId: adminUser.id,
+        action: "ADMIN_UPDATE_MAX_DEVICES",
+        reason: `تعديل الحد الأقصى للأجهزة إلى ${num}`,
+        ipAddress,
+        userAgent,
+      });
+      return NextResponse.json(
+        { success: true, message: `تم تحديث الحد الأقصى للأجهزة إلى (${num})` },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     // 5. تعديل البريد الإلكتروني
@@ -185,18 +247,37 @@ export async function POST(req: NextRequest) {
         where: { id: userId },
         data: { email: newEmail.toLowerCase().trim() },
       });
+      await recordAuditEvent({
+        userId,
+        resolvedByUserId: adminUser.id,
+        action: "ADMIN_CHANGE_EMAIL",
+        reason: `تعديل البريد الإلكتروني إلى (${newEmail.toLowerCase().trim()})`,
+        ipAddress,
+        userAgent,
+      });
     }
     // 6. تعيين كلمة مرور جديدة للطالب
     else if (action === "RESET_PASSWORD" && newPassword) {
-      if (typeof newPassword !== "string" || newPassword.length < 6) {
-        return NextResponse.json({ error: "كلمة المرور يجب ألا تقل عن 6 أحرف" }, { status: 400 });
+      if (typeof newPassword !== "string" || newPassword.length < 8) {
+        return NextResponse.json({ error: "كلمة المرور يجب ألا تقل عن 8 أحرف" }, { status: 400 });
       }
       const passwordHash = await bcrypt.hash(newPassword, 12);
       await prisma.user.update({
         where: { id: userId },
         data: { passwordHash },
       });
-      return NextResponse.json({ success: true, message: "تم تعيين كلمة المرور الجديدة للطالب بنجاح!" });
+      await recordAuditEvent({
+        userId,
+        resolvedByUserId: adminUser.id,
+        action: "ADMIN_RESET_PASSWORD",
+        reason: "تعيين كلمة مرور جديدة للطالب بواسطة الأدمن",
+        ipAddress,
+        userAgent,
+      });
+      return NextResponse.json(
+        { success: true, message: "تم تعيين كلمة المرور الجديدة للطالب بنجاح!" },
+        { headers: NO_STORE_HEADERS }
+      );
     }
     // 7. قفل أو فك حظر الحساب
     else if (action === "TOGGLE_LOCK") {
@@ -206,8 +287,16 @@ export async function POST(req: NextRequest) {
         where: { id: userId },
         data: { status: newStatus },
       });
+      await recordAuditEvent({
+        userId,
+        resolvedByUserId: adminUser.id,
+        action: newStatus === "LOCKED" ? "ADMIN_LOCK_ACCOUNT" : "ADMIN_UNLOCK_ACCOUNT",
+        reason: newStatus === "LOCKED" ? "قفل الحساب يدوياً بواسطة الأدمن" : "فك حظر الحساب بواسطة الأدمن",
+        ipAddress,
+        userAgent,
+      });
     }
-    // 7. تغيير الدفعة الأكاديمية والقسم الهندسي (للأدمن فقط)
+    // 8. تغيير الدفعة الأكاديمية والقسم الهندسي (للأدمن فقط)
     else if (action === "UPDATE_LEVEL_AND_DEPARTMENT") {
       const allowedDepts = ["GENERAL", "AI", "MECHATRONICS", "ARCHITECTURE", "CIVIL"];
       const updateData: any = {};
@@ -234,19 +323,44 @@ export async function POST(req: NextRequest) {
         where: { id: userId },
         data: updateData,
       });
-      return NextResponse.json({ success: true, message: "تم تحديث الفرقة والقسم الهندسي للطالب بنجاح" });
+      await recordAuditEvent({
+        userId,
+        resolvedByUserId: adminUser.id,
+        action: "ADMIN_ACADEMIC_CHANGE",
+        reason: `تعديل الفرقة/القسم للطالب: level=${updateData.academicLevelId || "-"}, dept=${updateData.department || "-"}`,
+        ipAddress,
+        userAgent,
+      });
+      return NextResponse.json(
+        { success: true, message: "تم تحديث الفرقة والقسم الهندسي للطالب بنجاح" },
+        { headers: NO_STORE_HEADERS }
+      );
     }
-    // 8. تغيير الدفعة الأكاديمية فقط
+    // 9. تغيير الدفعة الأكاديمية فقط
     else if (action === "CHANGE_LEVEL" && academicLevelId) {
       await prisma.user.update({
         where: { id: userId },
         data: { academicLevelId },
       });
+      await recordAuditEvent({
+        userId,
+        resolvedByUserId: adminUser.id,
+        action: "ADMIN_ACADEMIC_CHANGE",
+        reason: `تعديل الفرقة الدراسية للطالب إلى (${academicLevelId})`,
+        ipAddress,
+        userAgent,
+      });
     }
 
-    return NextResponse.json({ success: true, message: "تم تحديث بيانات الطالب بنجاح" });
-  } catch (error: any) {
+    return NextResponse.json(
+      { success: true, message: "تم تحديث بيانات الطالب بنجاح" },
+      { headers: NO_STORE_HEADERS }
+    );
+  } catch (error) {
     console.error("Admin Students POST Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل تنفيذ الإجراء الإداري" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

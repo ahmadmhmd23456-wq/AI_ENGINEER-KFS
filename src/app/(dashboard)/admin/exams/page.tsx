@@ -15,6 +15,9 @@ import {
   X,
   UploadCloud,
   FileSpreadsheet,
+  FileText,
+  Sparkles,
+  RefreshCw,
 } from "lucide-react";
 import LatexRenderer from "@/components/common/LatexRenderer";
 
@@ -40,6 +43,18 @@ export default function AdminExamsPage() {
     windowStartTime: new Date().toISOString().slice(0, 16),
     windowEndTime: new Date(Date.now() + 48 * 3600 * 1000).toISOString().slice(0, 16),
   });
+  const [examQuestionSource, setExamQuestionSource] = useState<"PDF" | "BANK">("PDF");
+  const [examPdfFile, setExamPdfFile] = useState<File | null>(null);
+  const [examPdfPoolCount, setExamPdfPoolCount] = useState("10");
+  const [isSubmittingExam, setIsSubmittingExam] = useState(false);
+
+  // مودال رفع PDF لامتحان قائم
+  const [pdfUploadExam, setPdfUploadExam] = useState<any | null>(null);
+  const [standalonePdfFile, setStandalonePdfFile] = useState<File | null>(null);
+  const [standalonePdfCount, setStandalonePdfCount] = useState("15");
+  const [standalonePdfMode, setStandalonePdfMode] = useState<"REPLACE" | "APPEND">("REPLACE");
+  const [isUploadingStandalonePdf, setIsUploadingStandalonePdf] = useState(false);
+  const [pdfFeedbackMessage, setPdfFeedbackMessage] = useState<string | null>(null);
 
   // مودال إضافة سؤال
   const [isQuestionModalOpen, setIsQuestionModalOpen] = useState(false);
@@ -82,8 +97,48 @@ export default function AdminExamsPage() {
     fetchExamsData();
   }, [selectedSubjectFilter]);
 
+  const uploadPdfForExam = async (params: {
+    file: File;
+    subjectId: string;
+    examId: string;
+    questionCount: number;
+    mode?: "REPLACE" | "APPEND";
+  }) => {
+    if (params.file.size > 4.4 * 1024 * 1024) {
+      throw new Error(
+        "حجم ملف PDF يتجاوز 4.4 ميجابايت (الحد الأقصى للرفع المباشر). يرجى ضغط الملف أو تقليل صفحاته."
+      );
+    }
+    const fd = new FormData();
+    fd.append("file", params.file);
+    fd.append("subjectId", params.subjectId);
+    fd.append("examId", params.examId);
+    fd.append("questionCount", String(params.questionCount));
+    fd.append("mode", params.mode || "REPLACE");
+
+    const pdfRes = await fetch("/api/admin/exams/pdf-questions", {
+      method: "POST",
+      body: fd,
+    });
+    if (pdfRes.status === 413) {
+      throw new Error("حجم ملف PDF كبير جداً للرفع المباشر على الخادم. يرجى ضغط الملف.");
+    }
+    const pdfJson = await pdfRes.json().catch(() => ({}));
+    if (!pdfRes.ok) {
+      throw new Error(pdfJson.error || "فشل استخراج الأسئلة من ملف PDF");
+    }
+    return pdfJson;
+  };
+
   const handleCreateExam = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (examQuestionSource === "PDF" && !examPdfFile) {
+      alert("يرجى اختيار ملف PDF للمادة لاستخراج أسئلة الامتحان منه، أو التبديل إلى بنك الأسئلة الحالي.");
+      return;
+    }
+
+    setIsSubmittingExam(true);
+    setPdfFeedbackMessage(null);
     try {
       const res = await fetch("/api/admin/exams", {
         method: "POST",
@@ -91,15 +146,63 @@ export default function AdminExamsPage() {
         body: JSON.stringify(examForm),
       });
 
-      if (res.ok) {
-        setIsExamModalOpen(false);
-        fetchExamsData();
-      } else {
-        const err = await res.json();
-        alert(err.error || "فشل إنشاء الامتحان");
+      const created = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(created.error || "فشل إنشاء الامتحان");
+        setIsSubmittingExam(false);
+        return;
       }
+
+      if (examQuestionSource === "PDF" && examPdfFile && created?.exam?.id) {
+        try {
+          const minPool = Math.max(Number(examForm.questionsToSelect || 5), 5);
+          const count = Math.max(parseInt(examPdfPoolCount, 10) || minPool * 2, minPool);
+          const pdfOut = await uploadPdfForExam({
+            file: examPdfFile,
+            subjectId: examForm.subjectId,
+            examId: created.exam.id,
+            questionCount: count,
+            mode: "REPLACE",
+          });
+          setPdfFeedbackMessage(pdfOut.message || `تم إنشاء الامتحان واستخراج ${pdfOut.extractedCount} سؤالاً من ملف PDF بنجاح.`);
+        } catch (pdfErr: any) {
+          alert(`تم إنشاء الامتحان بنجاح، لكن تعذر استخراج الأسئلة من PDF: ${pdfErr?.message || ""}`);
+        }
+      }
+
+      setExamPdfFile(null);
+      setIsExamModalOpen(false);
+      fetchExamsData();
     } catch {
       alert("حدث خطأ بالاتصال");
+    } finally {
+      setIsSubmittingExam(false);
+    }
+  };
+
+  const handleStandalonePdfUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pdfUploadExam || !standalonePdfFile) return;
+    setIsUploadingStandalonePdf(true);
+    setPdfFeedbackMessage(null);
+    try {
+      const minPool = Math.max(Number(pdfUploadExam.questionsToSelect || 5), 5);
+      const count = Math.max(parseInt(standalonePdfCount, 10) || minPool * 2, minPool);
+      const out = await uploadPdfForExam({
+        file: standalonePdfFile,
+        subjectId: pdfUploadExam.subjectId,
+        examId: pdfUploadExam.id,
+        questionCount: count,
+        mode: standalonePdfMode,
+      });
+      setPdfFeedbackMessage(out.message || `تم استخراج ${out.extractedCount} سؤالاً من ملف PDF بنجاح!`);
+      setStandalonePdfFile(null);
+      setPdfUploadExam(null);
+      fetchExamsData();
+    } catch (err: any) {
+      alert(err?.message || "فشل رفع وتحليل ملف PDF");
+    } finally {
+      setIsUploadingStandalonePdf(false);
     }
   };
 
@@ -169,6 +272,18 @@ export default function AdminExamsPage() {
       </div>
 
       {/* التبويبات والفلاتر */}
+      {pdfFeedbackMessage && (
+        <div className="bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 rounded-2xl px-4 py-3 text-xs font-bold flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+            <span>{pdfFeedbackMessage}</span>
+          </div>
+          <button onClick={() => setPdfFeedbackMessage(null)} className="text-slate-400 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-center justify-between">
         <div className="flex items-center gap-2">
           <button
@@ -256,12 +371,23 @@ export default function AdminExamsPage() {
                       <span className="flex items-center gap-1.5 font-mono text-[11px]">
                         <span>حتى: {new Date(exam.windowEndTime).toLocaleDateString("ar-EG")}</span>
                       </span>
+                      {exam.pdfPool && (
+                        <>
+                          <span>•</span>
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-0.5 rounded-full">
+                            <FileText className="w-3 h-3" />
+                            <span>
+                              مصدر PDF: {exam.pdfPool.fileName} ({exam.pdfPool.extractedCount} سؤال عشوائي)
+                            </span>
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
 
-                {/* إحصائيات الامتحان وزر التقرير */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-800/80 flex-shrink-0">
+                {/* إحصائيات الامتحان وزر رفع PDF والتقرير */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-800/80 flex-shrink-0">
                   <div className="flex items-center justify-around sm:justify-start gap-4 bg-slate-950/80 px-4 py-2 rounded-2xl border border-slate-800 text-center text-xs">
                     <div>
                       <span className="font-bold font-mono text-white block">{attemptsCount}</span>
@@ -278,6 +404,20 @@ export default function AdminExamsPage() {
                       <span className="text-[10px] text-slate-400">المتوسط</span>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPdfUploadExam(exam);
+                      setStandalonePdfFile(null);
+                      setStandalonePdfCount(String(Math.max(Number(exam.questionsToSelect || 5) * 2, 10)));
+                      setStandalonePdfMode(exam.pdfPool ? "APPEND" : "REPLACE");
+                    }}
+                    className="py-2.5 px-4 bg-emerald-600/15 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <UploadCloud className="w-3.5 h-3.5" />
+                    <span>{exam.pdfPool ? "تحديث/إضافة أسئلة PDF" : "رفع PDF للامتحان"}</span>
+                  </button>
 
                   <button
                     onClick={() => setSelectedExamReport(exam)}
@@ -422,7 +562,7 @@ export default function AdminExamsPage() {
       {/* مودال إنشاء امتحان جديد */}
       {isExamModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setIsExamModalOpen(false)}
               className="absolute top-5 left-5 text-slate-400 hover:text-white"
@@ -514,19 +654,185 @@ export default function AdminExamsPage() {
                 </div>
               </div>
 
+              {/* خيار تحديد مصدر أسئلة الامتحان: رفع PDF للمادة أو استخدام بنك الأسئلة الحالي */}
+              <div className="space-y-2.5">
+                <label className="block text-slate-300 font-bold">مصدر أسئلة الامتحان:</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExamQuestionSource("PDF")}
+                    className={`p-2.5 rounded-xl border text-right transition-all flex items-center gap-2 ${
+                      examQuestionSource === "PDF"
+                        ? "bg-emerald-600/20 border-emerald-500 text-emerald-200 font-bold"
+                        : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    <UploadCloud className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+                    <span>رفع PDF للمادة (استخراج الأسئلة منه)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setExamQuestionSource("BANK")}
+                    className={`p-2.5 rounded-xl border text-right transition-all flex items-center gap-2 ${
+                      examQuestionSource === "BANK"
+                        ? "bg-blue-600/20 border-blue-500 text-blue-200 font-bold"
+                        : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    <BookOpen className="w-4 h-4 flex-shrink-0 text-blue-400" />
+                    <span>من بنك الأسئلة الحالي للمادة</span>
+                  </button>
+                </div>
+
+                {examQuestionSource === "PDF" && (
+                  <div className="p-3.5 bg-emerald-950/25 border border-emerald-500/35 rounded-2xl space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-emerald-300 font-bold flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>اختر ملف PDF الذي ستُؤخذ منه أسئلة الامتحان:</span>
+                      </label>
+                    </div>
+
+                    <input
+                      type="file"
+                      required={examQuestionSource === "PDF"}
+                      accept="application/pdf,.pdf"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] || null;
+                        setExamPdfFile(file);
+                        const qSelect = Math.max(parseInt(examForm.questionsToSelect, 10) || 5, 5);
+                        setExamPdfPoolCount(String(Math.min(Math.max(qSelect * 2, 10), 40)));
+                      }}
+                      className="w-full text-[11px] text-slate-300 file:ml-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-emerald-600/20 file:text-emerald-300 file:font-bold hover:file:bg-emerald-600/30 cursor-pointer bg-slate-950/70 border border-emerald-500/20 rounded-xl p-2"
+                    />
+
+                    {examPdfFile && (
+                      <div className="flex items-center justify-between gap-3 pt-1">
+                        <div className="text-[11px] text-slate-300">
+                          إجمالي الأسئلة المستخرجة من الـ PDF (يُسحب منها{" "}
+                          <span className="font-mono font-bold text-white">{examForm.questionsToSelect}</span> عشوائياً):
+                        </div>
+                        <input
+                          type="number"
+                          min={Math.max(Number(examForm.questionsToSelect || 1), 1)}
+                          max={40}
+                          value={examPdfPoolCount}
+                          onChange={(e) => setExamPdfPoolCount(e.target.value)}
+                          className="w-20 p-1.5 bg-slate-950 border border-emerald-500/40 rounded-lg font-mono text-white text-center"
+                        />
+                      </div>
+                    )}
+
+                    <p className="text-[10px] text-slate-400">
+                      حد أقصى 4.4 ميجابايت؛ سيتم استخراج الأسئلة من ملف الـ PDF وتوزيع الدرجات تلقائياً حسب إعداداتك وسحب الأسئلة عشوائياً لكل طالب.
+                    </p>
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={isSubmittingExam}
                   onClick={() => setIsExamModalOpen(false)}
-                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-medium"
+                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-medium disabled:opacity-50"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold"
+                  disabled={isSubmittingExam}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold flex items-center gap-2 disabled:opacity-50"
                 >
-                  حفظ ونشر الامتحان
+                  {isSubmittingExam && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {isSubmittingExam
+                      ? examQuestionSource === "PDF" && examPdfFile
+                        ? "جاري حفظ الامتحان وتحليل الـ PDF..."
+                        : "جاري الحفظ..."
+                      : "حفظ ونشر الامتحان"}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* مودال رفع PDF لامتحان قائم */}
+      {pdfUploadExam && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative">
+            <button
+              type="button"
+              onClick={() => setPdfUploadExam(null)}
+              className="absolute top-5 left-5 text-slate-400 hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <h3 className="text-base font-bold text-white mb-1 flex items-center gap-2">
+              <UploadCloud className="w-5 h-5 text-emerald-400" />
+              <span>رفع ملف PDF للامتحان</span>
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">
+              {pdfUploadExam.title} — يسحب <span className="font-mono font-bold text-white">{pdfUploadExam.questionsToSelect}</span> أسئلة عشوائياً من إجمالي <span className="font-mono font-bold text-emerald-400">{pdfUploadExam.totalMarks}</span> درجات.
+            </p>
+
+            <form onSubmit={handleStandalonePdfUpload} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-slate-300 font-medium mb-1.5">اختر ملف PDF للمادة:</label>
+                <input
+                  type="file"
+                  required
+                  accept="application/pdf,.pdf"
+                  onChange={(e) => setStandalonePdfFile(e.target.files?.[0] || null)}
+                  className="w-full text-[11px] text-slate-300 file:ml-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:bg-emerald-600/20 file:text-emerald-300 file:font-bold hover:file:bg-emerald-600/30 cursor-pointer bg-slate-950 border border-slate-800 rounded-xl p-2"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">عدد الأسئلة المستخرجة:</label>
+                  <input
+                    type="number"
+                    min={Math.max(Number(pdfUploadExam.questionsToSelect || 1), 1)}
+                    max={40}
+                    value={standalonePdfCount}
+                    onChange={(e) => setStandalonePdfCount(e.target.value)}
+                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl font-mono text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">وضع الاستيراد:</label>
+                  <select
+                    value={standalonePdfMode}
+                    onChange={(e) => setStandalonePdfMode(e.target.value as "REPLACE" | "APPEND")}
+                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                  >
+                    <option value="REPLACE">اعتماد أسئلة هذا الـ PDF فقط للامتحان</option>
+                    <option value="APPEND">إضافة على الأسئلة الحالية للامتحان</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={isUploadingStandalonePdf}
+                  onClick={() => setPdfUploadExam(null)}
+                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-medium disabled:opacity-50"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={isUploadingStandalonePdf || !standalonePdfFile}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold flex items-center gap-2 disabled:opacity-50"
+                >
+                  {isUploadingStandalonePdf && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isUploadingStandalonePdf ? "جاري قراءة الـ PDF واستخراج الأسئلة..." : "استخراج الأسئلة وربطها"}</span>
                 </button>
               </div>
             </form>

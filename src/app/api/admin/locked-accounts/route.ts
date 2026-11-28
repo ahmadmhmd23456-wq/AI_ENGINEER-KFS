@@ -1,19 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireAdmin } from "@/lib/auth-guard";
+import { NO_STORE_HEADERS, requireAdmin } from "@/lib/auth-guard";
 import { unlockStudentAccount } from "@/lib/security-guard";
 import { sendWhatsAppMessage } from "@/lib/whatsapp";
 
-// جلب قائمة الحسابات المقفولة وسجلاتها الأمنية
+// جلب قائمة الحسابات المقفولة أو التي بها أجهزة بانتظار المراجعة وسجلاتها الأمنية
 export async function GET() {
   try {
     const { error } = await requireAdmin();
     if (error) return error;
 
     const lockedUsers = await prisma.user.findMany({
-      where: { status: "LOCKED" },
-      include: {
-        academicLevel: true,
+      where: {
+        OR: [
+          { status: "LOCKED" },
+          { devices: { some: { isApproved: false } } },
+        ],
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        status: true,
+        department: true,
+        updatedAt: true,
+        academicLevel: { select: { id: true, name: true } },
         devices: true,
         auditLogs: {
           orderBy: { createdAt: "desc" },
@@ -23,10 +35,13 @@ export async function GET() {
       orderBy: { updatedAt: "desc" },
     });
 
-    return NextResponse.json(lockedUsers);
+    return NextResponse.json(lockedUsers, { headers: NO_STORE_HEADERS });
   } catch (error) {
     console.error("Locked Accounts GET Error:", error);
-    return NextResponse.json({ error: "فشل تحميل الحسابات المقفولة" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل تحميل الحسابات المقفولة" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }
 
@@ -79,10 +94,10 @@ export async function POST(req: NextRequest) {
       message: "تم فك الحظر وتوثيق الإجراء بنجاح",
       user: updatedUser,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Unlock POST Error:", error);
     return NextResponse.json(
-      { error: "حدث خطأ أثناء فك الحظر: " + (error.message || "") },
+      { error: "حدث خطأ أثناء فك الحظر" },
       { status: 500 }
     );
   }

@@ -1,48 +1,88 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
+    const { error, user: authUser } = await requireAuth();
+    if (error || !authUser) return error!;
 
-    if (!userId) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
+    const body = await req.json().catch(() => ({}));
+    const videoId = typeof body?.videoId === "string" ? body.videoId.trim() : "";
+    const positionSeconds = Number(body?.positionSeconds);
+    const durationSeconds = Number(body?.durationSeconds || 0);
+
+    if (!videoId || !Number.isFinite(positionSeconds) || positionSeconds < 0) {
+      return NextResponse.json(
+        { error: "البيانات غير صالحة" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
     }
 
-    const { videoId, positionSeconds, durationSeconds } = await req.json();
+    const video = await prisma.video.findUnique({
+      where: { id: videoId },
+      include: {
+        lesson: {
+          include: { subject: { select: { id: true, isActive: true } } },
+        },
+      },
+    });
 
-    if (!videoId || positionSeconds === undefined) {
-      return NextResponse.json({ error: "البيانات ناقصة" }, { status: 400 });
+    if (!video) {
+      return NextResponse.json(
+        { error: "الفيديو غير موجود" },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
     }
 
-    const isCompleted = durationSeconds > 0 ? positionSeconds >= durationSeconds * 0.9 : false;
+    // التحقق من ملكية الاشتراك أو الصلاحية لمنع IDOR وتزييف تقدم أي مادة أخرى
+    if (authUser.role !== "ADMIN" && !video.isPreviewFree) {
+      const purchase = await prisma.purchase.findFirst({
+        where: {
+          userId: authUser.id,
+          subjectId: video.lesson.subjectId,
+          status: "COMPLETED",
+        },
+      });
+      if (!purchase) {
+        return NextResponse.json(
+          { error: "غير مصرح بتحديث تقدم فيديو غير مشترك به" },
+          { status: 403, headers: NO_STORE_HEADERS }
+        );
+      }
+    }
+
+    const maxValidSeconds = video.durationSeconds > 0 ? video.durationSeconds + 30 : 86400;
+    const clampedPosition = Math.min(Math.floor(positionSeconds), maxValidSeconds);
+    const refDuration = video.durationSeconds > 0 ? video.durationSeconds : durationSeconds;
+    const isCompleted = refDuration > 0 ? clampedPosition >= refDuration * 0.9 : false;
 
     const progress = await prisma.videoProgress.upsert({
       where: {
         userId_videoId: {
-          userId,
-          videoId,
+          userId: authUser.id,
+          videoId: video.id,
         },
       },
       update: {
-        lastPositionSeconds: Math.floor(positionSeconds),
+        lastPositionSeconds: clampedPosition,
         isCompleted: isCompleted ? true : undefined,
       },
       create: {
-        userId,
-        videoId,
-        lastPositionSeconds: Math.floor(positionSeconds),
-        maxPositionSeconds: Math.floor(positionSeconds),
+        userId: authUser.id,
+        videoId: video.id,
+        lastPositionSeconds: clampedPosition,
+        maxPositionSeconds: clampedPosition,
         isCompleted,
       },
     });
 
-    return NextResponse.json({ success: true, progress });
+    return NextResponse.json({ success: true, progress }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     console.error("Video Progress Error:", error);
-    return NextResponse.json({ error: "فشل حفظ تقدم المشاهدة" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل حفظ تقدم المشاهدة" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

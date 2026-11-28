@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -285,4 +283,25 @@
 .fox-delay-300.fox-in-view, .eng-delay-300.eng-in-view, .eng-delay-300.fox-in-view { transition-delay: 300ms; }
 .fox-delay-400.fox-in-view, .eng-delay-400.eng-in-view, .eng-delay-400.fox-in-view { transition-delay: 400ms; }
 .fox-delay-500.fox-in-view, .eng-delay-500.eng-in-view, .eng-delay-500.fox-in-view { transition-delay: 500ms; }
+
+/* إظهار رسالة مساعدة تلقائية بـ CSS فقط إذا تأخر تحميل JavaScript أو الشبكة أكثر من 8 ثوانٍ */
+@keyframes engSlowNetworkReveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+    pointer-events: none;
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+}
+
+.eng-slow-network-hint {
+  opacity: 0;
+  pointer-events: none;
+  animation: engSlowNetworkReveal 0.35s ease forwards;
+  animation-delay: 8s;
+}
 

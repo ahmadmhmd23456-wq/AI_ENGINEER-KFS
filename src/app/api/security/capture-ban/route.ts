@@ -1,16 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions, isPlatformAdmin } from "@/lib/auth";
+import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
+import { isPlatformAdmin } from "@/lib/auth";
 import { sendWhatsAppAlertToAdmin } from "@/lib/whatsapp";
+import { buildRateLimitHeaders, consumeRateLimit } from "@/lib/rate-limiter";
+import { extractRequestMeta } from "@/lib/audit";
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
+    const { error, user: authUser } = await requireAuth();
+    if (error || !authUser) {
+      return error!;
+    }
 
-    if (!userId) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
+    const { ipAddress, userAgent } = extractRequestMeta(req);
+    const rateRes = consumeRateLimit({
+      bucket: "security_capture_ban",
+      key: `${authUser.id}:${ipAddress}`,
+      maxRequests: 5,
+      windowMs: 5 * 60 * 1000,
+    });
+    if (!rateRes.allowed) {
+      return NextResponse.json(
+        { error: "تم تسجيل الإجراء بالفعل." },
+        { status: 429, headers: buildRateLimitHeaders(rateRes) }
+      );
     }
 
     const body = await req.json().catch(() => ({}));
@@ -18,28 +32,28 @@ export async function POST(req: NextRequest) {
     const videoTitle = String(body.videoTitle || "").slice(0, 150);
 
     const user = await prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: authUser.id },
       select: { id: true, name: true, email: true, phone: true, role: true, status: true },
     });
 
     if (!user) {
-      return NextResponse.json({ error: "المستخدم غير موجود" }, { status: 404 });
+      return NextResponse.json(
+        { error: "المستخدم غير موجود" },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
     }
-
-    const ipAddress =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      req.headers.get("x-real-ip") ||
-      "unknown";
-    const userAgent = req.headers.get("user-agent") || "unknown";
 
     // حماية الأدمن: لا يتم حظر حساب الأدمن الرئيسي أبداً أثناء الاختبار
     if (user.role === "ADMIN" || isPlatformAdmin(user.email)) {
-      return NextResponse.json({
-        success: true,
-        banned: false,
-        isAdminTest: true,
-        message: "تم رصد محاولة التصوير (وضع اختبار الأدمن بدون حظر).",
-      });
+      return NextResponse.json(
+        {
+          success: true,
+          banned: false,
+          isAdminTest: true,
+          message: "تم رصد محاولة التصوير (وضع اختبار الأدمن بدون حظر).",
+        },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     const fullReason = videoTitle
@@ -76,14 +90,20 @@ export async function POST(req: NextRequest) {
       ).catch(() => {});
     }
 
-    return NextResponse.json({
-      success: true,
-      banned: true,
-      redirectUrl: "/locked",
-      message: "تم حظر حسابك فوراً لمحاولة تصوير أو تسجيل المحاضرة المحمية.",
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        banned: true,
+        redirectUrl: "/locked",
+        message: "تم حظر حسابك فوراً لمحاولة تصوير أو تسجيل المحاضرة المحمية.",
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("Capture Ban API Error:", error);
-    return NextResponse.json({ error: "فشل تنفيذ إجراء الحماية" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل تنفيذ إجراء الحماية" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

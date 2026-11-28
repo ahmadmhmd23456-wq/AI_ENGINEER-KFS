@@ -107,7 +107,7 @@ export default function StudentExamPage({
           setAnswers(initialAnswers);
           const remSecs = Number(data.remainingSeconds || 0);
           setRemainingSeconds(remSecs);
-          clientTargetEndTimeRef.current = Date.now() + remSecs * 1000;
+          clientTargetEndTimeRef.current = performance.now() + remSecs * 1000;
           setTabSwitchCount(data.tabSwitchCount || 0);
           if (data.serverDueTime) setServerDueTime(new Date(data.serverDueTime));
         }
@@ -133,18 +133,17 @@ export default function StudentExamPage({
     }
   }, [isFinished, resultData, examId]);
 
-  // 2. إدارة المؤقت السيرفري بدقة (بدون تأثر باختلاف ساعة جهاز الطالب أو إغلاقات قديمة)
+  // 2. إدارة المؤقت السيرفري باستخدام ساعة متزايدة ومزامنة دورية مع الخادم
   useEffect(() => {
     if (!serverDueTime || isFinished) return;
 
     const interval = setInterval(() => {
-      const targetEnd = clientTargetEndTimeRef.current ?? new Date(serverDueTime).getTime();
-      const diff = Math.floor((targetEnd - Date.now()) / 1000);
+      if (clientTargetEndTimeRef.current === null) return;
+      const diff = Math.floor((clientTargetEndTimeRef.current - performance.now()) / 1000);
 
       if (diff <= 0) {
         clearInterval(interval);
         setRemainingSeconds(0);
-        // تسليم تلقائي فوري لما حله الطالب فقط عند انتهاء الوقت
         confirmAndSubmitExam(true);
       } else {
         setRemainingSeconds(diff);
@@ -352,7 +351,7 @@ export default function StudentExamPage({
     };
   }, [attemptId, isFinished]);
 
-  // 4. الحفظ الفوري والمزامنة التلقائية للإجابات لضمان عدم ضياع أي سؤال عند انتهاء الوقت
+  // 4. الحفظ الفوري والمزامنة التلقائية للإجابات والتوقيت من السيرفر
   useEffect(() => {
     if (!attemptId || isFinished) return;
 
@@ -368,7 +367,19 @@ export default function StudentExamPage({
           tabSwitched: false,
         }),
       })
-        .then(() => setIsAutoSaving(false))
+        .then((res) => res.json())
+        .then((resData) => {
+          if (typeof resData?.remainingSeconds === "number") {
+            const serverRem = Math.max(0, Number(resData.remainingSeconds));
+            clientTargetEndTimeRef.current = performance.now() + serverRem * 1000;
+            setRemainingSeconds(serverRem);
+          }
+          if (resData?.timedOut) {
+            setTimedOutSubmitted(true);
+            setIsFinished(true);
+          }
+          setIsAutoSaving(false);
+        })
         .catch(() => setIsAutoSaving(false));
     };
 
@@ -744,24 +755,24 @@ export default function StudentExamPage({
                       </div>
                     )}
 
-                    {/* قائمة الخيارات مع تمييز الإجابة الصحيحة وإجابة الطالب */}
+                    {/* قائمة الخيارات المختارة مع نتيجة اختيار الطالب فقط دون كشف الإجابات الصحيحة */}
                     <div className="space-y-2 mb-4">
                       {q.options?.map((opt: any) => {
                         const isStudentChoice = opt.isSelected;
-                        const isCorrectOption = opt.isCorrectOption;
+                        const isStudentCorrect = isStudentChoice && q.isCorrect;
 
                         let cardStyle = "bg-slate-950/40 border-slate-800/80 text-slate-400";
                         let badge = null;
 
-                        if (isCorrectOption) {
+                        if (isStudentCorrect) {
                           cardStyle = "bg-emerald-950/30 border-emerald-500/50 text-emerald-200 font-semibold";
                           badge = (
                             <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
                               <Check className="w-3 h-3 text-emerald-400" />
-                              <span>الإجابة الصحيحة النموذجية</span>
+                              <span>إجابتك صحيحة</span>
                             </span>
                           );
-                        } else if (isStudentChoice && !isCorrectOption) {
+                        } else if (isStudentChoice && !q.isCorrect) {
                           cardStyle = "bg-red-950/30 border-red-500/50 text-red-200 font-semibold";
                           badge = (
                             <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-red-500/20 text-red-300 border border-red-500/30 flex items-center gap-1">
@@ -779,7 +790,7 @@ export default function StudentExamPage({
                             <div className="flex items-center gap-3">
                               <div
                                 className={`w-7 h-7 rounded-xl flex items-center justify-center font-mono font-bold text-xs border flex-shrink-0 ${
-                                  isCorrectOption
+                                  isStudentCorrect
                                     ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
                                     : isStudentChoice
                                     ? "bg-red-500/20 text-red-300 border-red-500/40"
@@ -796,19 +807,6 @@ export default function StudentExamPage({
                         );
                       })}
                     </div>
-
-                    {/* صندوق الشرح والتوضيح الهندسي */}
-                    {q.explanation && (
-                      <div className="p-4 rounded-2xl bg-blue-950/30 border border-blue-500/30 text-xs text-slate-300 space-y-1.5">
-                        <div className="flex items-center gap-2 text-blue-400 font-bold">
-                          <Lightbulb className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                          <span>الشرح والتوضيح الهندسي للحل:</span>
-                        </div>
-                        <div className="leading-relaxed text-slate-300 pr-6">
-                          <LatexRenderer content={q.explanation} />
-                        </div>
-                      </div>
-                    )}
                   </div>
                 );
               })

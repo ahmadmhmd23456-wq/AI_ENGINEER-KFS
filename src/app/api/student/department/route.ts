@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
 
 const DEPARTMENTS = [
   {
@@ -60,25 +61,22 @@ const DEPARTMENTS = [
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
+    const { error, user: authUser } = await requireAuth();
+    if (error || !authUser) return error!;
 
-    if (!userId) {
-      return NextResponse.json({ departments: DEPARTMENTS, currentDepartment: null });
-    }
-
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { department: true }
-    });
-
-    return NextResponse.json({
-      departments: DEPARTMENTS,
-      currentDepartment: user?.department || null
-    });
+    return NextResponse.json(
+      {
+        departments: DEPARTMENTS,
+        currentDepartment: authUser.department || null,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("Department GET error:", error);
-    return NextResponse.json({ error: "فشل تحميل الأقسام" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل تحميل الأقسام" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }
 

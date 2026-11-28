@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { getDeviceFingerprint, DeviceInfo } from "@/lib/fingerprint";
 import { playCyberHover, playCyberClick, playSuccessChime, playTargetLock } from "@/lib/sound";
+import { sanitizeCallbackUrl } from "@/lib/url-safety";
 
 const DEPARTMENT_OPTIONS = [
   { id: "AI", name: "هندسة الذكاء الاصطناعي" },
@@ -67,6 +68,10 @@ function LoginForm() {
   const [loginPassword, setLoginPassword] = useState("");
   const [twoFactorCode, setTwoFactorCode] = useState("");
   const [is2FaRequired, setIs2FaRequired] = useState(false);
+  const [isDeviceChallengeRequired, setIsDeviceChallengeRequired] = useState(false);
+  const [deviceChallengeCode, setDeviceChallengeCode] = useState("");
+  const [deviceChallengeSent, setDeviceChallengeSent] = useState(false);
+  const [isChallengeLoading, setIsChallengeLoading] = useState(false);
 
   useEffect(() => {
     // التحقق من معامل المسار لتحديد التبويب
@@ -83,22 +88,38 @@ function LoginForm() {
       setPhoneType(info.deviceModel);
     });
 
-    // 2. تحميل الدفعات الأكاديمية
-    fetch("/api/levels")
-      .then((res) => res.json())
+    // 2. تحميل الدفعات الأكاديمية مع مهلة زمنية مناسبة للإنترنت الضعيف
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    fetch("/api/levels", { signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error("LEVELS_LOAD_FAILED");
+        return res.json();
+      })
       .then((data) => {
         if (Array.isArray(data)) {
           setLevels(data);
           if (data.length > 0) setAcademicLevelId(data[0].id);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        setErrorMessage((prev) =>
+          prev ||
+          "تعذر تحميل قائمة الفرق الدراسية بسبب ضعف اتصال الإنترنت. يمكنك المحاولة أو تحديث الصفحة."
+        );
+      })
+      .finally(() => clearTimeout(timeoutId));
 
     if (errorParam === "ACCOUNT_LOCKED") {
       window.location.href = "/locked";
     } else if (errorParam) {
       setErrorMessage("فشل تسجيل الدخول أو تم رفض الجلسة.");
     }
+
+    return () => {
+      clearTimeout(timeoutId);
+      controller.abort();
+    };
   }, [errorParam, searchParams]);
 
   // إرسال طلب تسجيل حساب جديد
@@ -204,6 +225,15 @@ function LoginForm() {
           window.location.href = "/locked";
           return;
         }
+        if (res.error.includes("DEVICE_CHALLENGE_REQUIRED")) {
+          setIsDeviceChallengeRequired(true);
+          setErrorMessage(
+            "تم اكتشاف تسجيل دخول من جهاز جديد. يرجى تأكيد الجهاز برمز التحقق المرسل لهاتفك أو التواصل مع الإدارة للمراجعة."
+          );
+          playTargetLock();
+          setIsLoading(false);
+          return;
+        }
         if (res.error.includes("ADMIN_2FA_REQUIRED")) {
           setIs2FaRequired(true);
           setErrorMessage("هذا الحساب محمي بالمصادقة الثنائية (2FA). يرجى إدخال رمز التحقق المخصص للمتابعة.");
@@ -218,54 +248,114 @@ function LoginForm() {
 
       playSuccessChime();
 
-      // التوجيه الذكي حسب الدور (أدمن أو طالب) وحسب الـ callbackUrl
-      const callbackUrl = searchParams.get("callbackUrl");
+      // التوجيه الذكي حسب الدور (أدمن أو طالب) وحسب الـ callbackUrl الآمن فقط
+      const rawCallbackUrl = searchParams.get("callbackUrl");
+      const currentOrigin = typeof window !== "undefined" ? window.location.origin : undefined;
       try {
         const sessionRes = await fetch("/api/auth/session");
         const sessionData = await sessionRes.json();
         if (sessionData?.user?.role === "ADMIN") {
-          window.location.href = callbackUrl || "/admin/dashboard";
+          window.location.href = sanitizeCallbackUrl(
+            rawCallbackUrl,
+            currentOrigin,
+            "/admin/dashboard"
+          );
           return;
         }
       } catch {}
 
-      window.location.href = callbackUrl || "/student/courses";
+      window.location.href = sanitizeCallbackUrl(
+        rawCallbackUrl,
+        currentOrigin,
+        "/student/courses"
+      );
     } catch {
       setErrorMessage("حدث خطأ غير متوقع أثناء تسجيل الدخول");
       setIsLoading(false);
     }
   };
 
-  // الدخول التجريبي السريع (أدمن / طالب تجريبي)
-  const handleDemoLogin = async (demoEmail: string, role: string) => {
-    setIsLoading(true);
+  const handleSendDeviceChallengeOtp = async () => {
+    if (!deviceInfo) return;
+    setIsChallengeLoading(true);
     setErrorMessage(null);
+    setSuccessMessage(null);
     try {
-      const res = await signIn("demo-login", {
-        email: demoEmail,
-        role,
-        deviceFingerprint: deviceInfo?.fingerprint || "browser-fp",
-        redirect: false,
+      const res = await fetch("/api/auth/device-challenge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "SEND_CHALLENGE_OTP",
+          identifier: loginIdentifier,
+          password: loginPassword,
+          deviceFingerprint: deviceInfo.fingerprint,
+          phoneType: phoneType || deviceInfo.deviceModel,
+        }),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMessage(data.error || "تعذر إرسال رمز تأكيد الجهاز");
+      } else {
+        setDeviceChallengeSent(true);
+        setSuccessMessage(data.message || "تم إرسال رمز التحقق بنجاح.");
+      }
+    } catch {
+      setErrorMessage("تعذر الاتصال بالخادم لإرسال رمز التحقق");
+    } finally {
+      setIsChallengeLoading(false);
+    }
+  };
 
-      if (res?.error) {
-        if (res.error.includes("ACCOUNT_LOCKED")) {
-          window.location.href = "/locked";
-          return;
-        }
-        setErrorMessage("فشل تسجيل الدخول: " + res.error);
-        setIsLoading(false);
+  const handleVerifyDeviceChallenge = async () => {
+    if (!deviceInfo) return;
+    setIsChallengeLoading(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const res = await fetch("/api/auth/device-challenge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "VERIFY_DEVICE_CHALLENGE",
+          identifier: loginIdentifier,
+          password: loginPassword,
+          code: deviceChallengeCode,
+          deviceFingerprint: deviceInfo.fingerprint,
+          phoneType: phoneType || deviceInfo.deviceModel,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMessage(data.error || "رمز التحقق غير صحيح");
+        setIsChallengeLoading(false);
         return;
       }
 
-      if (role === "ADMIN") {
-        window.location.href = "/admin/dashboard";
+      const loginRes = await signIn("student-login", {
+        email: loginIdentifier,
+        password: loginPassword,
+        deviceFingerprint: deviceInfo.fingerprint,
+        phoneType: phoneType || deviceInfo.deviceModel,
+        redirect: false,
+      });
+
+      if (loginRes?.ok) {
+        playSuccessChime();
+        const rawCallbackUrl = searchParams.get("callbackUrl");
+        const currentOrigin = typeof window !== "undefined" ? window.location.origin : undefined;
+        window.location.href = sanitizeCallbackUrl(
+          rawCallbackUrl,
+          currentOrigin,
+          "/student/courses"
+        );
       } else {
-        window.location.href = "/student/courses";
+        setIsDeviceChallengeRequired(false);
+        setSuccessMessage("تم اعتماد جهازك الجديد بنجاح. يمكنك الآن تسجيل الدخول.");
+        setIsChallengeLoading(false);
       }
     } catch {
-      setIsLoading(false);
-      setErrorMessage("حدث خطأ غير متوقع");
+      setErrorMessage("حدث خطأ أثناء التحقق من الجهاز");
+      setIsChallengeLoading(false);
     }
   };
 
@@ -651,6 +741,47 @@ function LoginForm() {
                 </div>
               )}
 
+              {/* تحدي التحقق من الجهاز الجديد بدون قفل دائم للحساب */}
+              {isDeviceChallengeRequired && (
+                <div className="p-3.5 bg-blue-950/40 border border-blue-500/40 rounded-xl space-y-3 animate-fadeIn">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-blue-300">
+                      تأكيد الجهاز الجديد (Device Challenge)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isChallengeLoading}
+                      onClick={handleSendDeviceChallengeOtp}
+                      className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold transition disabled:opacity-50"
+                    >
+                      {deviceChallengeSent ? "إعادة إرسال الرمز" : "إرسال رمز على الهاتف"}
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={deviceChallengeCode}
+                      onChange={(e) => setDeviceChallengeCode(e.target.value)}
+                      placeholder="رمز مكون من 6 أرقام"
+                      maxLength={6}
+                      dir="ltr"
+                      className="flex-1 px-3 py-2 bg-slate-950 border border-blue-500/40 rounded-xl text-xs text-white font-mono text-center tracking-widest focus:outline-none focus:border-blue-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={isChallengeLoading || deviceChallengeCode.trim().length !== 6}
+                      onClick={handleVerifyDeviceChallenge}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition disabled:opacity-50"
+                    >
+                      تأكيد ودخول
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-slate-400">
+                    حسابك غير محظور. يمكنك تأكيد هذا الجهاز بالرمز المرسل لهاتفك أو مراجعة الإدارة.
+                  </p>
+                </div>
+              )}
+
               <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-[11px] text-slate-400 flex items-start gap-2">
                 <Lock className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
                 <span>
@@ -702,9 +833,23 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#070b14] flex flex-col items-center justify-center text-slate-400 font-cairo">
+        <div className="min-h-screen bg-[#070b14] flex flex-col items-center justify-center p-4 text-center text-slate-400 font-cairo">
           <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-3" />
           <p className="text-xs">جاري تهيئة منصة هندسة التعليمية...</p>
+          <div className="eng-slow-network-hint mt-5 max-w-xs rounded-2xl border border-amber-500/30 bg-slate-900/90 p-4 text-center space-y-2.5">
+            <p className="text-xs font-bold text-amber-300">
+              يستغرق التحميل وقتاً أطول من المعتاد
+            </p>
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              قد يكون اتصال الإنترنت ضعيفاً أو تعذر تنزيل ملفات الصفحة. تأكد من الاتصال ثم أعد التحميل.
+            </p>
+            <a
+              href=""
+              className="inline-block rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white"
+            >
+              إعادة تحميل الصفحة
+            </a>
+          </div>
         </div>
       }
     >

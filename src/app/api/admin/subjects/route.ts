@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error("Admin Subjects POST Error:", error);
     return NextResponse.json(
-      { error: "فشل حفظ بيانات المادة: " + (error.message || "") },
+      { error: "فشل حفظ بيانات المادة" },
       { status: 500 }
     );
   }
