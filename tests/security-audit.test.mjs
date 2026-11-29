@@ -427,6 +427,8 @@ test("Live Production Server Security Checks (AuthZ, Cache-Control, CSP, CSRF, O
           authRateHit429 = true;
           assert.ok(res.headers.get("retry-after"));
           assert.match(res.headers.get("cache-control") || "", /private, no-store/);
+          const rateBody = await res.json();
+          assert.ok(rateBody.url && rateBody.url.includes("error="), "429 JSON must include NextAuth-compatible url");
           break;
         }
       }

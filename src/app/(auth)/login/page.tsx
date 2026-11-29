@@ -211,14 +211,18 @@ function LoginForm() {
     }
 
     try {
-      const res = await signIn("student-login", {
-        email: loginIdentifier,
+      const signInPayload: Record<string, any> = {
+        email: loginIdentifier.trim(),
         password: loginPassword,
-        twoFactorCode: is2FaRequired ? twoFactorCode : undefined,
         deviceFingerprint: deviceInfo.fingerprint,
         phoneType: phoneType || deviceInfo.deviceModel,
         redirect: false,
-      });
+      };
+      if (is2FaRequired && twoFactorCode.trim()) {
+        signInPayload.twoFactorCode = twoFactorCode.trim();
+      }
+
+      const res = await signIn("student-login", signInPayload);
 
       if (res?.error) {
         if (res.error.includes("ACCOUNT_LOCKED")) {
@@ -241,6 +245,17 @@ function LoginForm() {
           return;
         }
         setErrorMessage(res.error || "بيانات تسجيل الدخول غير صحيحة.");
+        playTargetLock();
+        setIsLoading(false);
+        return;
+      }
+
+      if (!res?.ok) {
+        setErrorMessage(
+          res?.status === 429
+            ? "تم تجاوز الحد المسموح لمحاولات تسجيل الدخول مؤقتاً. يرجى الانتظار قليلاً ثم المحاولة."
+            : "تعذر إتمام تسجيل الدخول حالياً. يرجى تحديث الصفحة والمحاولة مجدداً."
+        );
         playTargetLock();
         setIsLoading(false);
         return;

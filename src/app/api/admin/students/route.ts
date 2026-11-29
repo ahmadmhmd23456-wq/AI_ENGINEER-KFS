@@ -268,9 +268,14 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "كلمة المرور يجب ألا تقل عن 8 أحرف" }, { status: 400 });
       }
       const passwordHash = await bcrypt.hash(newPassword, 12);
-      await prisma.user.update({
+      const updatedPwdUser = await prisma.user.update({
         where: { id: userId },
         data: { passwordHash },
+        select: { email: true, phone: true },
+      });
+      clearLoginLockouts({
+        userId,
+        identifiers: [updatedPwdUser.email, updatedPwdUser.phone],
       });
       await recordAuditEvent({
         userId,

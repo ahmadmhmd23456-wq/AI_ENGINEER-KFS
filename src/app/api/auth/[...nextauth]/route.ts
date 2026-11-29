@@ -16,12 +16,23 @@ async function handler(req: NextRequest, context: any) {
       windowMs: 15 * 60 * 1000,
     });
     if (!loginPostRate.allowed) {
+      const rateMsg =
+        "تم تجاوز الحد المسموح لمحاولات تسجيل الدخول مؤقتاً. يرجى الانتظار والمحاولة لاحقاً.";
+      const errorUrl = `${req.nextUrl.origin}/api/auth/error?error=${encodeURIComponent(rateMsg)}`;
       return NextResponse.json(
         {
-          error:
-            "تم تجاوز الحد المسموح لمحاولات تسجيل الدخول مؤقتاً. يرجى الانتظار والمحاولة لاحقاً.",
+          error: rateMsg,
+          url: errorUrl,
         },
-        { status: 429, headers: buildRateLimitHeaders(loginPostRate) }
+        {
+          status: 429,
+          headers: {
+            ...buildRateLimitHeaders(loginPostRate),
+            "Cache-Control": "private, no-store",
+            Pragma: "no-cache",
+            Vary: "Cookie",
+          },
+        }
       );
     }
   }
