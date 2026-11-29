@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { NO_STORE_HEADERS, requireAdmin } from "@/lib/auth-guard";
 import { buildStudentSearchQuery } from "@/lib/arabic-search";
 import { extractRequestMeta, recordAuditEvent } from "@/lib/audit";
+import { clearLoginLockouts } from "@/lib/rate-limiter";
 import bcrypt from "bcryptjs";
 
 export async function GET(req: NextRequest) {
@@ -192,13 +193,18 @@ export async function POST(req: NextRequest) {
       await prisma.deviceSession.deleteMany({
         where: { userId },
       });
-      await prisma.user.update({
+      const resetUser = await prisma.user.update({
         where: { id: userId },
         data: {
           phoneType: null,
           initialFingerprint: null,
           status: "ACTIVE",
         },
+        select: { email: true, phone: true },
+      });
+      clearLoginLockouts({
+        userId,
+        identifiers: [resetUser.email, resetUser.phone],
       });
       await recordAuditEvent({
         userId,
@@ -281,12 +287,31 @@ export async function POST(req: NextRequest) {
     }
     // 7. قفل أو فك حظر الحساب
     else if (action === "TOGGLE_LOCK") {
-      const user = await prisma.user.findUnique({ where: { id: userId } });
-      const newStatus = user?.status === "LOCKED" ? "ACTIVE" : "LOCKED";
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, status: true, email: true, phone: true },
+      });
+      if (!user) {
+        return NextResponse.json(
+          { error: "الحساب غير موجود" },
+          { status: 404, headers: NO_STORE_HEADERS }
+        );
+      }
+      const newStatus = user.status === "ACTIVE" ? "LOCKED" : "ACTIVE";
       await prisma.user.update({
         where: { id: userId },
         data: { status: newStatus },
       });
+      if (newStatus === "ACTIVE") {
+        // مسح أجهزة التحقق المعلقة وأي قيد محاولات مؤقت لضمان فك الحظر الفوري الكامل
+        await prisma.deviceSession.deleteMany({
+          where: { userId, isApproved: false },
+        });
+        clearLoginLockouts({
+          userId,
+          identifiers: [user.email, user.phone],
+        });
+      }
       await recordAuditEvent({
         userId,
         resolvedByUserId: adminUser.id,

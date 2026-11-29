@@ -330,11 +330,88 @@ function applyPrismaSelect(obj, select) {
 
 const platformSettingsStore = {};
 
+const deviceSessions = [
+  {
+    id: "dev_approved_1",
+    userId: "student_locked",
+    deviceFingerprint: "fp_old_approved",
+    deviceName: "Samsung A52",
+    isApproved: true,
+    lastActiveAt: new Date(),
+  },
+  {
+    id: "dev_pending_1",
+    userId: "student_locked",
+    deviceFingerprint: "fp_new_pending",
+    deviceName: "Windows Laptop",
+    isApproved: false,
+    lastActiveAt: new Date(),
+  },
+];
+
 const prismaMock = {
   user: {
     findUnique: async ({ where }) => users[where.id] || null,
-    findFirst: async () => null,
+    findFirst: async ({ where }) => {
+      if (!where) return null;
+      if (where.id) return users[where.id] || null;
+      if (where.email) {
+        return Object.values(users).find((u) => u.email === where.email) || null;
+      }
+      return null;
+    },
     findMany: async () => [],
+    update: async ({ where, data }) => {
+      const target = users[where.id];
+      if (!target) throw new Error("User not found");
+      Object.assign(target, data);
+      return target;
+    },
+  },
+  deviceSession: {
+    updateMany: async ({ where, data }) => {
+      let count = 0;
+      for (const dev of deviceSessions) {
+        const matchesUser = !where?.userId || dev.userId === where.userId;
+        const matchesApproved =
+          where?.isApproved === undefined || dev.isApproved === where.isApproved;
+        if (matchesUser && matchesApproved) {
+          Object.assign(dev, data);
+          count++;
+        }
+      }
+      return { count };
+    },
+    deleteMany: async ({ where }) => {
+      let count = 0;
+      for (let i = deviceSessions.length - 1; i >= 0; i--) {
+        const dev = deviceSessions[i];
+        const matchesUser = !where?.userId || dev.userId === where.userId;
+        const matchesApproved =
+          where?.isApproved === undefined || dev.isApproved === where.isApproved;
+        if (matchesUser && matchesApproved) {
+          deviceSessions.splice(i, 1);
+          count++;
+        }
+      }
+      return { count };
+    },
+    upsert: async ({ where, update, create }) => {
+      const key = where?.userId_deviceFingerprint;
+      const existing = deviceSessions.find(
+        (d) =>
+          key &&
+          d.userId === key.userId &&
+          d.deviceFingerprint === key.deviceFingerprint
+      );
+      if (existing) {
+        Object.assign(existing, update);
+        return existing;
+      }
+      const created = { id: "dev_new_" + deviceSessions.length, ...create };
+      deviceSessions.push(created);
+      return created;
+    },
   },
   subject: {
     findUnique: async (args) => {
@@ -461,6 +538,9 @@ const adminExamPdfRoute = require(path.join(ROOT, "src/app/api/admin/exams/pdf-q
 const examPdfLib = require(path.join(ROOT, "src/lib/exam-pdf.ts"));
 const onboardingRoute = require(path.join(ROOT, "src/app/api/auth/onboarding/route.ts"));
 const captureBanRoute = require(path.join(ROOT, "src/app/api/security/capture-ban/route.ts"));
+const adminLockedRoute = require(path.join(ROOT, "src/app/api/admin/locked-accounts/route.ts"));
+const adminStudentsRoute = require(path.join(ROOT, "src/app/api/admin/students/route.ts"));
+const rateLimiterLib = require(path.join(ROOT, "src/lib/rate-limiter.ts"));
 const videoHelperLib = require(path.join(ROOT, "src/lib/video-helper.ts"));
 const whatsappLib = require(path.join(ROOT, "src/lib/whatsapp.ts"));
 const paymobWebhookRoute = require(path.join(ROOT, "src/app/api/webhooks/paymob/route.ts"));
@@ -755,4 +835,94 @@ test("Hardening checks: LOCKED account cannot self-activate via onboarding, XSS 
   assert.equal(whatsappLib.isSafePublicWebhookUrl("https://169.254.169.254/latest/meta-data"), false);
   assert.equal(whatsappLib.isSafePublicWebhookUrl("https://192.168.1.1/api"), false);
   assert.equal(whatsappLib.isSafePublicWebhookUrl("https://api.whatsapp-gateway.example.com/send"), true);
+});
+
+test("Admin unlock clears LOCKED status, pending unapproved devices, and login rate-limit lockouts", async () => {
+  mockSession = {
+    user: {
+      id: "admin_real",
+      email: "ahmadmhmd23456@gmail.com",
+      role: "ADMIN",
+      status: "ACTIVE",
+    },
+  };
+
+  // محاكاة حظر محاولات الدخول المؤقت للطالب
+  for (let i = 0; i < 5; i++) {
+    await rateLimiterLib.recordFailedLogin("locked.student@test.invalid", "10.0.0.1");
+  }
+  assert.equal(
+    rateLimiterLib.checkLoginRateLimit("locked.student@test.invalid", "10.0.0.1").isBlocked,
+    true
+  );
+
+  // 1) UNLOCK_ONLY يفتح الحساب + يحذف الأجهزة غير المعتمدة المعلقة + يمسح Rate Limit
+  const unlockOnlyRes = await adminLockedRoute.POST(
+    makeReq("/api/admin/locked-accounts", "POST", {
+      userId: "student_locked",
+      adminNotes: "تم التواصل مع الطالب وفك الحظر",
+      actionType: "UNLOCK_ONLY",
+    })
+  );
+  assert.equal(unlockOnlyRes.status, 200);
+  assert.equal(users.student_locked.status, "ACTIVE");
+  assert.equal(
+    deviceSessions.some((d) => d.userId === "student_locked" && d.isApproved === false),
+    false
+  );
+  assert.equal(
+    rateLimiterLib.checkLoginRateLimit("locked.student@test.invalid", "10.0.0.1").isBlocked,
+    false
+  );
+
+  // 2) AUTHORIZE_NEW_DEVICE يعتمد الأجهزة المعلقة بدون الحاجة لبصمة مفقودة
+  deviceSessions.push({
+    id: "dev_pending_2",
+    userId: "student_locked",
+    deviceFingerprint: "fp_laptop_pending_2",
+    deviceName: "Laptop",
+    isApproved: false,
+    lastActiveAt: new Date(),
+  });
+  const authDevRes = await adminLockedRoute.POST(
+    makeReq("/api/admin/locked-accounts", "POST", {
+      userId: "student_locked",
+      adminNotes: "اعتماد جهاز الطالب الجديد",
+      actionType: "AUTHORIZE_NEW_DEVICE",
+    })
+  );
+  assert.equal(authDevRes.status, 200);
+  assert.equal(
+    deviceSessions.find((d) => d.id === "dev_pending_2")?.isApproved,
+    true
+  );
+
+  // 3) TOGGLE_LOCK يقفل ثم يفتح الحساب مع مسح أي جهاز معلق
+  const lockRes = await adminStudentsRoute.POST(
+    makeReq("/api/admin/students", "POST", {
+      userId: "student_locked",
+      action: "TOGGLE_LOCK",
+    })
+  );
+  assert.equal(lockRes.status, 200);
+  assert.equal(users.student_locked.status, "LOCKED");
+
+  deviceSessions.push({
+    id: "dev_pending_3",
+    userId: "student_locked",
+    deviceFingerprint: "fp_pending_3",
+    isApproved: false,
+  });
+  const unlockToggleRes = await adminStudentsRoute.POST(
+    makeReq("/api/admin/students", "POST", {
+      userId: "student_locked",
+      action: "TOGGLE_LOCK",
+    })
+  );
+  assert.equal(unlockToggleRes.status, 200);
+  assert.equal(users.student_locked.status, "ACTIVE");
+  assert.equal(
+    deviceSessions.some((d) => d.userId === "student_locked" && d.isApproved === false),
+    false
+  );
 });

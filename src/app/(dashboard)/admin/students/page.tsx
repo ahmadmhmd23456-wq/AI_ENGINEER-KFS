@@ -124,8 +124,8 @@ export default function AdminStudentsPage() {
 
   // قفل أو فك حظر حساب الطالب
   const handleToggleLock = async (student: any) => {
-    const isCurrentlyLocked = student.status === "LOCKED";
-    const confirmMsg = isCurrentlyLocked
+    const isCurrentlyBlocked = student.status !== "ACTIVE";
+    const confirmMsg = isCurrentlyBlocked
       ? `هل ترغب في فك الحظر عن الطالب "${student.name}"؟`
       : `هل ترغب في قفل حساب الطالب "${student.name}" فوراً؟`;
 
@@ -141,7 +141,12 @@ export default function AdminStudentsPage() {
         }),
       });
 
-      if (res.ok) fetchStudents();
+      if (res.ok) {
+        fetchStudents();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || "فشل تحديث حالة الحظر");
+      }
     } catch {
       alert("حدث خطأ بالاتصال");
     }

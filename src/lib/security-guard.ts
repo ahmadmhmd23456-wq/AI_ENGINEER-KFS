@@ -2,6 +2,7 @@ import prisma from "./prisma";
 import { sendWhatsAppAlertToAdmin } from "./whatsapp";
 import { deriveServerDeviceBinding } from "./device-trust";
 import { recordAuditEvent } from "./audit";
+import { clearLoginLockouts } from "./rate-limiter";
 
 export interface SecurityCheckInput {
   email: string;
@@ -133,6 +134,8 @@ export async function verifyLoginSecurity(input: SecurityCheckInput): Promise<Se
         userId: user.id,
         action: "NEW_DEVICE_CHALLENGE",
         attemptedEmail: email,
+        attemptedPhone: phone,
+        attemptedFingerprint: serverBoundFp,
         attemptedDeviceModel: deviceName || userAgent.substring(0, 60),
         ipAddress,
         userAgent,
@@ -250,7 +253,7 @@ ${process.env.NEXTAUTH_URL || "http://localhost:3000"}/admin/locked-accounts`;
  */
 export async function unlockStudentAccount(params: {
   userId: string;
-  adminId: string;
+  adminId?: string | null;
   adminNotes: string;
   actionType: "UNLOCK_ONLY" | "CHANGE_EMAIL" | "AUTHORIZE_NEW_DEVICE" | "RESET_ALL_DEVICES";
   newEmail?: string;
@@ -263,48 +266,72 @@ export async function unlockStudentAccount(params: {
   };
 
   if (actionType === "CHANGE_EMAIL" && newEmail) {
-    updateData.email = newEmail;
+    updateData.email = newEmail.toLowerCase().trim();
+  }
+  if (actionType === "RESET_ALL_DEVICES") {
+    updateData.phoneType = null;
+    updateData.initialFingerprint = null;
   }
 
-  // تطبيق فك الحظر
+  // تطبيق فك الحظر على حالة المستخدم
   const updatedUser = await prisma.user.update({
     where: { id: userId },
     data: updateData,
   });
 
-  // إدارة الأجهزة
+  // إدارة الأجهزة حسب الإجراء المختار بحيث لا يظل هناك جهاز معلق (isApproved: false) يُبقي الحساب في قائمة المحظورين
   if (actionType === "RESET_ALL_DEVICES") {
     await prisma.deviceSession.deleteMany({
       where: { userId },
     });
-  } else if (actionType === "AUTHORIZE_NEW_DEVICE" && newDeviceFingerprint) {
-    await prisma.deviceSession.upsert({
-      where: {
-        userId_deviceFingerprint: {
-          userId,
-          deviceFingerprint: newDeviceFingerprint,
+  } else if (actionType === "AUTHORIZE_NEW_DEVICE") {
+    // اعتماد كل الأجهزة المعلقة التي حاول الطالب الدخول منها
+    await prisma.deviceSession.updateMany({
+      where: { userId, isApproved: false },
+      data: { isApproved: true, lastActiveAt: new Date() },
+    });
+
+    const trimmedFp = newDeviceFingerprint?.trim();
+    if (trimmedFp) {
+      await prisma.deviceSession.upsert({
+        where: {
+          userId_deviceFingerprint: {
+            userId,
+            deviceFingerprint: trimmedFp,
+          },
         },
-      },
-      update: { isApproved: true },
-      create: {
-        userId,
-        deviceFingerprint: newDeviceFingerprint,
-        deviceName: "جهاز مصرح به يدوياً من الأدمن",
-        ipAddress: "Admin-Approved",
-        userAgent: "Manual Approval",
-        isApproved: true,
-      },
+        update: { isApproved: true, lastActiveAt: new Date() },
+        create: {
+          userId,
+          deviceFingerprint: trimmedFp,
+          deviceName: "جهاز مصرح به يدوياً من الأدمن",
+          ipAddress: "Admin-Approved",
+          userAgent: "Manual Approval",
+          isApproved: true,
+        },
+      });
+    }
+  } else {
+    // في حالة UNLOCK_ONLY أو CHANGE_EMAIL: إزالة جلسات التحقق المعلقة حتى يُغلق التنبيه مع الإبقاء على الأجهزة المعتمدة سابقاً
+    await prisma.deviceSession.deleteMany({
+      where: { userId, isApproved: false },
     });
   }
 
-  // توثيق فك الحظر في الـ AuditLog
+  // مسح أي حظر مؤقت (Rate Limit) مرتبط بالبريد أو الهاتف أو تحديات الأجهزة
+  clearLoginLockouts({
+    userId,
+    identifiers: [updatedUser.email, updatedUser.phone],
+  });
+
+  // توثيق فك الحظر في الـ AuditLog (مع تجنب تمرير معرف غير موجود في جدول User)
   await prisma.auditLog.create({
     data: {
       userId,
       action: "MANUAL_UNLOCK",
       reason: `تم فك الحظر بواسطة الأدمن. الإجراء: ${actionType}`,
       adminNotes,
-      resolvedByUserId: adminId,
+      resolvedByUserId: adminId || null,
       resolvedAt: new Date(),
       ipAddress: "Admin-Panel",
       userAgent: "Admin-Panel",

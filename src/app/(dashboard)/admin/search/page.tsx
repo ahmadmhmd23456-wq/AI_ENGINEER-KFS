@@ -192,8 +192,8 @@ export default function AdminSearchPage() {
 
   // قفل أو فك حظر حساب الطالب
   const handleToggleLock = async (student: any) => {
-    const isCurrentlyLocked = student.status === "LOCKED";
-    const confirmMsg = isCurrentlyLocked
+    const isCurrentlyBlocked = student.status !== "ACTIVE";
+    const confirmMsg = isCurrentlyBlocked
       ? `هل ترغب في فك الحظر عن الطالب "${student.name}"؟`
       : `هل ترغب في قفل حساب الطالب "${student.name}" فوراً؟`;
 
@@ -209,7 +209,12 @@ export default function AdminSearchPage() {
         }),
       });
 
-      if (res.ok) fetchSearchResults();
+      if (res.ok) {
+        fetchSearchResults();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || "فشل تحديث حالة الحظر");
+      }
     } catch {
       alert("حدث خطأ بالاتصال");
     }
@@ -569,7 +574,7 @@ export default function AdminSearchPage() {
             </thead>
             <tbody className="divide-y divide-slate-800/60">
               {students.map((student) => {
-                const isLocked = student.status === "LOCKED";
+                const isLocked = student.status !== "ACTIVE";
                 const openCount = student.purchases?.length || 0;
 
                 return (

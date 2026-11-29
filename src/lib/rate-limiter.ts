@@ -12,6 +12,7 @@ interface AttemptRecord {
   firstAttemptAt: number;
   lastAttemptAt: number;
   lockedUntil?: number;
+  associatedIps?: string[];
 }
 
 const stores = new Map<string, Map<string, AttemptRecord>>();
@@ -194,10 +195,17 @@ export async function recordFailedLogin(
       ? { ...ipPrev, count: ipPrev.count + 1, lastAttemptAt: now }
       : { count: 1, firstAttemptAt: now, lastAttemptAt: now };
 
-  const currentAccRecord =
+  const prevIps = accPrev && now - accPrev.firstAttemptAt <= WINDOW_DURATION_MS
+    ? accPrev.associatedIps || []
+    : [];
+  const nextIps = prevIps.includes(cleanIp)
+    ? prevIps
+    : [...prevIps.slice(-9), cleanIp];
+
+  const currentAccRecord: AttemptRecord =
     accPrev && now - accPrev.firstAttemptAt <= WINDOW_DURATION_MS
-      ? { ...accPrev, count: accPrev.count + 1, lastAttemptAt: now }
-      : { count: 1, firstAttemptAt: now, lastAttemptAt: now };
+      ? { ...accPrev, count: accPrev.count + 1, lastAttemptAt: now, associatedIps: nextIps }
+      : { count: 1, firstAttemptAt: now, lastAttemptAt: now, associatedIps: [cleanIp] };
 
   const totalCount = Math.max(currentIpRecord.count, currentAccRecord.count);
 
@@ -227,6 +235,43 @@ export function recordSuccessfulLogin(identifier: string, ip: string): void {
   const cleanIp = ip.trim();
   getStore("login_ip").delete(cleanIp);
   getStore("login_account").delete(cleanId);
+}
+
+/**
+ * مسح أي قيود مؤقتة (Rate Limit) مرتبطة بحساب الطالب عند فك الحظر يدوياً من الأدمن
+ */
+export function clearLoginLockouts(params: {
+  userId?: string | null;
+  identifiers?: Array<string | null | undefined>;
+  ips?: Array<string | null | undefined>;
+}): void {
+  const accStore = getStore("login_account");
+  const ipStore = getStore("login_ip");
+  const challengeStore = getStore("device_challenge_login");
+
+  for (const id of params.identifiers || []) {
+    if (typeof id === "string" && id.trim()) {
+      const cleanId = id.toLowerCase().trim();
+      const record = accStore.get(cleanId);
+      for (const ip of record?.associatedIps || []) {
+        ipStore.delete(ip);
+      }
+      accStore.delete(cleanId);
+    }
+  }
+  for (const ip of params.ips || []) {
+    if (typeof ip === "string" && ip.trim()) {
+      ipStore.delete(ip.trim());
+    }
+  }
+  if (params.userId) {
+    const prefix = `${params.userId.toLowerCase().trim()}:`;
+    for (const key of challengeStore.keys()) {
+      if (key.startsWith(prefix)) {
+        challengeStore.delete(key);
+      }
+    }
+  }
 }
 
 function getCaptchaSecret(): string {

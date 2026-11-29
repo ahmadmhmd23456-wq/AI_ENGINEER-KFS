@@ -61,16 +61,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const adminUser = await prisma.user.findUnique({
-      where: { id: adminSession?.id },
-    });
-
-    const adminId = adminSession?.id || adminUser?.id || "admin_system";
+    const adminUser = adminSession?.id
+      ? await prisma.user.findUnique({
+          where: { id: adminSession.id },
+          select: { id: true },
+        })
+      : null;
 
     // تنفيذ فك الحظر الأمني وتسجيل الإجراء
     const updatedUser = await unlockStudentAccount({
       userId,
-      adminId,
+      adminId: adminUser?.id ?? null,
       adminNotes,
       actionType: actionType || "UNLOCK_ONLY",
       newEmail,
@@ -89,16 +90,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({
-      success: true,
-      message: "تم فك الحظر وتوثيق الإجراء بنجاح",
-      user: updatedUser,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        message: "تم فك الحظر وتوثيق الإجراء بنجاح",
+        user: updatedUser,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("Unlock POST Error:", error);
     return NextResponse.json(
       { error: "حدث خطأ أثناء فك الحظر" },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }

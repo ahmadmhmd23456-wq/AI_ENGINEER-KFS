@@ -47,13 +47,20 @@ export default function LockedAccountsPage() {
   }, []);
 
   const openUnlockModal = (student: any) => {
+    const pendingDevices = (student.devices || []).filter((d: any) => !d.isApproved);
+    const lastAudit = student.auditLogs?.[0];
     setSelectedStudent(student);
     setAdminNotes("");
-    setActionType("UNLOCK_ONLY");
+    // إذا كان الحساب نشطاً وسبب القائمة هو جهاز جديد بانتظار الموافقة، نحدد خيار اعتماد الجهاز تلقائياً
+    setActionType(
+      pendingDevices.length > 0 && student.status === "ACTIVE"
+        ? "AUTHORIZE_NEW_DEVICE"
+        : "UNLOCK_ONLY"
+    );
     setNewEmail(student.email);
-    // اقتراح بصمة الجهاز المحاول إن وجدت في آخر audit
-    const lastAudit = student.auditLogs?.[0];
-    setNewFingerprint(lastAudit?.attemptedFingerprint || "");
+    setNewFingerprint(
+      pendingDevices[0]?.deviceFingerprint || lastAudit?.attemptedFingerprint || ""
+    );
   };
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
@@ -146,13 +153,21 @@ export default function LockedAccountsPage() {
         <div className="grid grid-cols-1 gap-4">
           {lockedStudents.map((student) => {
             const lastAudit = student.auditLogs?.[0];
+            const isAccountLocked = student.status !== "ACTIVE";
+            const pendingDevices = (student.devices || []).filter((d: any) => !d.isApproved);
             return (
               <div
                 key={student.id}
-                className="bg-slate-900/90 border border-red-500/30 rounded-2xl p-5 shadow-xl relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-6"
+                className={`bg-slate-900/90 border rounded-2xl p-5 shadow-xl relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-6 ${
+                  isAccountLocked ? "border-red-500/30" : "border-amber-500/30"
+                }`}
               >
-                {/* شريط أحمر جمالي جانبي */}
-                <div className="absolute top-0 bottom-0 right-0 w-1.5 bg-red-600" />
+                {/* شريط جانبي حسب نوع التنبيه */}
+                <div
+                  className={`absolute top-0 bottom-0 right-0 w-1.5 ${
+                    isAccountLocked ? "bg-red-600" : "bg-amber-500"
+                  }`}
+                />
 
                 <div className="space-y-3 flex-1 pr-3">
                   <div className="flex flex-wrap items-center gap-2">
@@ -160,9 +175,15 @@ export default function LockedAccountsPage() {
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-blue-400">
                       {student.academicLevel?.name || "دفعة غير محددة"}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30">
-                      موقوف أمنياً (LOCKED)
-                    </span>
+                    {isAccountLocked ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30">
+                        موقوف أمنياً ({student.status})
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                        جهاز جديد بانتظار المراجعة ({pendingDevices.length})
+                      </span>
+                    )}
                   </div>
 
                   {/* بيانات الاتصال والربط */}
@@ -260,8 +281,8 @@ export default function LockedAccountsPage() {
                     className="text-blue-600"
                   />
                   <div>
-                    <div className="font-bold text-white">فك الحظر فقط</div>
-                    <div className="text-[10px] text-slate-400">إعادة تفعيل الحساب بنفس بياناته وأجهزته السابقة.</div>
+                    <div className="font-bold text-white">فك الحظر / إغلاق التنبيه فقط</div>
+                    <div className="text-[10px] text-slate-400">إعادة تفعيل الحساب ومسح طلبات الأجهزة الجديدة المعلقة مع إبقاء الأجهزة المعتمدة السابقة.</div>
                   </div>
                 </label>
 
@@ -329,11 +350,11 @@ export default function LockedAccountsPage() {
                   <label className="block font-medium text-slate-300 mb-1">بصمة الجهاز الجديد المراد اعتماده:</label>
                   <input
                     type="text"
-                    required
+                    required={!(selectedStudent?.devices || []).some((d: any) => !d.isApproved)}
                     value={newFingerprint}
                     onChange={(e) => setNewFingerprint(e.target.value)}
                     className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl font-mono text-white text-[11px] focus:outline-none focus:border-blue-500"
-                    placeholder="بصمة الجهاز المستخرجة من الـ AuditLog"
+                    placeholder="تُملأ تلقائياً من الجهاز المعلق أو تُدخل يدوياً"
                   />
                 </div>
               )}
