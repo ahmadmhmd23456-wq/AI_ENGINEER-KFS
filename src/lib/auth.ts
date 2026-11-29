@@ -378,7 +378,12 @@ export const authOptions: NextAuthOptions = {
   ],
   callbacks: {
     async redirect({ url, baseUrl }) {
-      return sanitizeCallbackUrl(url, baseUrl, "/student/courses");
+      const safePath = sanitizeCallbackUrl(url, baseUrl, "/student/courses");
+      try {
+        return new URL(safePath, baseUrl).toString();
+      } catch {
+        return `${baseUrl}/student/courses`;
+      }
     },
 
     async signIn({ user }) {
