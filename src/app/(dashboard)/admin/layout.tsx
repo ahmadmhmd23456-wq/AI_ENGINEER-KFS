@@ -172,15 +172,26 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <span className="font-bold text-sm text-[#f5f5f7]">لوحة تحكم المدرس</span>
         </div>
 
-        {lockedCount > 0 && (
-          <Link
-            href="/admin/locked-accounts"
-            className="flex items-center gap-1.5 px-2.5 py-1 bg-[#FF453A]/15 border border-[#FF453A]/30 text-[#FF6961] rounded-full text-xs"
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span>{lockedCount} مقفول</span>
-          </Link>
-        )}
+        <div className="flex items-center gap-1.5">
+          {aiWarnCount > 0 && (
+            <Link
+              href="/admin/ai-warnings"
+              className="flex items-center gap-1 px-2.5 py-1 bg-[#FF9F0A]/15 border border-[#FF9F0A]/30 text-[#FFB340] rounded-full text-xs"
+            >
+              <MessageSquareWarning className="w-3.5 h-3.5" />
+              <span>{aiWarnCount} تحذير</span>
+            </Link>
+          )}
+          {lockedCount > 0 && (
+            <Link
+              href="/admin/locked-accounts"
+              className="flex items-center gap-1.5 px-2.5 py-1 bg-[#FF453A]/15 border border-[#FF453A]/30 text-[#FF6961] rounded-full text-xs"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>{lockedCount} مقفول</span>
+            </Link>
+          )}
+        </div>
       </header>
 
       {/* القائمة المنسدلة في الموبايل */}
