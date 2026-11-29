@@ -125,12 +125,47 @@ const DEPARTMENTS: DepartmentInfo[] = [
   }
 ];
 
+const MOTIVATIONAL_QUOTES = [
+  "كل ساعة بتذاكرها النهاردة بتبني بيها مستقبلك كمهندس ناجح.. استمر ولا تستسلم للضغط.",
+  "الهندسة مش بس أرقام ومعادلات، الهندسة نفس طويل وإصرار إنك تفهم وتوصل مهما كانت المادة صعبة.",
+  "خطوة صغيرة كل يوم في المحاضرات والشيتات هتفرق معاك جداً ليلة الامتحان.. ابدأ دلوقتي.",
+  "الفرق بين الطالب المتفوق وأي طالب تاني هو الاستمرارية في أيام التعب قبل أيام الحماس.",
+  "تعب السهر وحل المسائل دلوقتي هو نفسه اللي هيخليك فخور بنفسك يوم النتيجة.",
+  "متأجلش محاضرة النهاردة لبكرة؛ تراكم المواد هو العدو الوحيد، وأنت قدها يا بشمهندس.",
+  "لو المسألة وقفت معاك مرة واتنين، المرة التالتة هي لحظة الفهم الحقيقية.. كمّل محاولة.",
+  "أنت في كلية بيحلم بيها كتير، أثبت لنفسك قبل أي حد إنك تستحق لقب بشمهندس عن جدارة.",
+  "المذاكرة بتركيز ساعة واحدة أفضل من خمس ساعات من غير خطة.. نظّم يومك وابدأ بأصعب مادة.",
+  "كل مشروع كبير بدأ بسطر كود أو رسمة هندسية بسيطة؛ وكل تفوق بيبدأ بمحاضرة بتسمعها بتركيز.",
+  "ما تقارنش سرعتك بغيرك، قارن مستواك النهاردة بمستواك إمبارح وخليك دايماً ماشي لقدام.",
+  "الفترة دي هتعدي وهتفتكر ضغوطها بابتسامة لما تشوف ثمرة تعبك في التقدير والنجاح.",
+  "التوكل على الله مع الأخذ بالأسباب والمذاكرة الجادة هما أضمن معادلة للنجاح في الهندسة.",
+  "كل شيت بتحله بإيدك بيقربك خطوة من التقدير اللي بتتمناه.. ثق في قدرتك واستعن بالله.",
+  "صعوبة الطريق معناها إن القمة تستاهل المجهود؛ ركّز في هدفك وخلي همتك عالية.",
+  "النجاح الحقيقي بيتصنع في الأيام العادية اللي محدش شايفك فيها وأنت بتجاهد وتذاكر."
+];
+
 export default function StudentCoursesPage() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [currentTerm, setCurrentTerm] = useState<1 | 2>(1);
+  const [quoteIndex, setQuoteIndex] = useState<number>(0);
+
+  useEffect(() => {
+    try {
+      const prevRaw = sessionStorage.getItem("eng_last_quote_idx");
+      const prevIdx = prevRaw !== null ? parseInt(prevRaw, 10) : -1;
+      let nextIdx = Math.floor(Math.random() * MOTIVATIONAL_QUOTES.length);
+      if (MOTIVATIONAL_QUOTES.length > 1 && nextIdx === prevIdx) {
+        nextIdx = (nextIdx + 1) % MOTIVATIONAL_QUOTES.length;
+      }
+      sessionStorage.setItem("eng_last_quote_idx", String(nextIdx));
+      setQuoteIndex(nextIdx);
+    } catch {
+      setQuoteIndex(Math.floor(Math.random() * MOTIVATIONAL_QUOTES.length));
+    }
+  }, []);
 
   // القسم المعين للطالب من قاعدة البيانات (يُعدّل فقط من خلال الأدمن)
   const [selectedDept, setSelectedDept] = useState<string>("ALL");
@@ -546,6 +581,36 @@ export default function StudentCoursesPage() {
             </div>
           );
         })}
+      </div>
+
+      {/* مساحة تحفيزية متجددة أسفل المواد (ترفع آخر مادة بوضوح فوق شريط الموبايل) */}
+      <div className="bg-[#15171e] border border-white/[0.08] rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-2">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1c1e26] border border-white/[0.08] text-[#d1d1d6] text-[11px] font-semibold">
+            <span className="eng-icon-glow text-[#0A84FF]">
+              <Sparkles className="w-3.5 h-3.5" />
+            </span>
+            <span>دفعة معنوية لك يا بشمهندس</span>
+          </div>
+          <p className="text-sm sm:text-base font-semibold text-[#f5f5f7] leading-relaxed">
+            {MOTIVATIONAL_QUOTES[quoteIndex]}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            const next = (quoteIndex + 1) % MOTIVATIONAL_QUOTES.length;
+            setQuoteIndex(next);
+            try {
+              sessionStorage.setItem("eng_last_quote_idx", String(next));
+            } catch {}
+          }}
+          className="px-3.5 py-2 rounded-xl bg-[#242731] hover:bg-[#2e323f] border border-white/[0.08] text-[#e5e5ea] text-xs font-semibold flex items-center justify-center gap-1.5 self-start sm:self-center flex-shrink-0 transition-all active:scale-[0.98]"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-[#409CFF]" />
+          <span>كلمة أخرى</span>
+        </button>
       </div>
 
       {/* مودال طلب تفعيل مادة واحدة (300 ج.م) أو عرض كل المواد (1200 ج.م) */}

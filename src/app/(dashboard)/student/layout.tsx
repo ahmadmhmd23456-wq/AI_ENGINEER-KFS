@@ -75,7 +75,7 @@ export default function StudentLayout({ children }: { children: React.ReactNode 
       </header>
 
       {/* المحتوى الرئيسي */}
-      <main className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 md:p-8 pb-24 sm:pb-8">
+      <main className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 md:p-8 pb-36 sm:pb-10">
         {children}
       </main>
 
