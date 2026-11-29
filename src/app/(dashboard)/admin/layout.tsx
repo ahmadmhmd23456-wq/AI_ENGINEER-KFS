@@ -82,23 +82,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   ];
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col md:flex-row" dir="rtl">
+    <div className="min-h-screen bg-[#0b0c10] text-[#f5f5f7] flex flex-col md:flex-row" dir="rtl">
       {/* القائمة الجانبية للشاشات الكبيرة */}
-      <aside className="hidden md:flex flex-col w-64 bg-slate-900/80 border-l border-slate-800 p-5 justify-between">
+      <aside className="hidden md:flex flex-col w-64 bg-[#111318] border-l border-white/[0.08] p-5 justify-between">
         <div className="space-y-6">
           {/* الشعار */}
           <Link href="/admin/dashboard" className="flex items-center gap-3 px-2">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-lg shadow-blue-600/30">
-              <GraduationCap className="w-6 h-6" />
+            <div className="w-10 h-10 rounded-xl bg-[#0A84FF] flex items-center justify-center text-white">
+              <GraduationCap className="w-5 h-5" />
             </div>
             <div>
-              <div className="font-bold text-sm text-white">أكاديمية هندسة</div>
-              <div className="text-[11px] text-blue-400 font-medium">لوحة المدرس (الأدمن)</div>
+              <div className="font-bold text-sm text-[#f5f5f7]">أكاديمية هندسة</div>
+              <div className="text-[11px] text-zinc-400 font-medium">لوحة المدرس</div>
             </div>
           </Link>
 
           {/* روابط التنقل */}
-          <nav className="space-y-1.5">
+          <nav className="space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname === item.href || pathname?.startsWith(item.href + "/");
@@ -108,8 +108,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   href={item.href}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                     isActive
-                      ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                      ? "bg-[#0A84FF] text-white"
+                      : "text-zinc-400 hover:text-[#f5f5f7] hover:bg-white/[0.04]"
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -128,19 +128,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
 
         {/* معلومات الأستاذ وتسجيل الخروج */}
-        <div className="pt-4 border-t border-slate-800 space-y-3">
+        <div className="pt-4 border-t border-white/[0.08] space-y-3">
           <div className="px-2">
-            <div className="text-xs font-bold text-white truncate">
+            <div className="text-xs font-bold text-[#f5f5f7] truncate">
               {session?.user?.name || "م/ أحمد محمد رضا"}
             </div>
-            <div className="text-[11px] text-slate-400 truncate font-mono">
+            <div className="text-[11px] text-zinc-400 truncate font-mono">
               {session?.user?.email || "ahmadmhmd23456@gmail.com"}
             </div>
           </div>
 
           <button
             onClick={() => signOut({ callbackUrl: "/login" })}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-red-400 hover:bg-red-500/10 transition-all"
+            className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#FF6961] hover:bg-[#FF453A]/10 transition-all"
           >
             <LogOut className="w-4 h-4" />
             <span>تسجيل الخروج</span>
@@ -149,21 +149,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       </aside>
 
       {/* الشريط العلوي للموبايل */}
-      <header className="md:hidden bg-slate-900 border-b border-slate-800 px-4 py-3 flex items-center justify-between">
+      <header className="md:hidden bg-[#111318]/90 backdrop-blur-xl border-b border-white/[0.08] px-4 py-3 flex items-center justify-between sticky top-0 z-40">
         <div className="flex items-center gap-2.5">
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2 rounded-lg bg-slate-800 text-slate-300"
+            className="p-2 rounded-xl bg-[#1d2028] border border-white/[0.08] text-zinc-300"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
-          <span className="font-bold text-sm text-white">لوحة تحكم المدرس</span>
+          <span className="font-bold text-sm text-[#f5f5f7]">لوحة تحكم المدرس</span>
         </div>
 
         {lockedCount > 0 && (
           <Link
             href="/admin/locked-accounts"
-            className="flex items-center gap-1.5 px-2.5 py-1 bg-red-500/20 border border-red-500/30 text-red-400 rounded-full text-xs animate-pulse"
+            className="flex items-center gap-1.5 px-2.5 py-1 bg-[#FF453A]/15 border border-[#FF453A]/30 text-[#FF6961] rounded-full text-xs"
           >
             <ShieldAlert className="w-3.5 h-3.5" />
             <span>{lockedCount} مقفول</span>
@@ -173,7 +173,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
       {/* القائمة المنسدلة في الموبايل */}
       {mobileMenuOpen && (
-        <div className="md:hidden bg-slate-900 border-b border-slate-800 p-4 space-y-2">
+        <div className="md:hidden bg-[#15171e] border-b border-white/[0.08] p-4 space-y-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
@@ -183,7 +183,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 href={item.href}
                 onClick={() => setMobileMenuOpen(false)}
                 className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold ${
-                  isActive ? "bg-blue-600 text-white" : "text-slate-300 hover:bg-slate-800"
+                  isActive ? "bg-[#0A84FF] text-white" : "text-zinc-300 hover:bg-white/[0.04]"
                 }`}
               >
                 <div className="flex items-center gap-2.5">

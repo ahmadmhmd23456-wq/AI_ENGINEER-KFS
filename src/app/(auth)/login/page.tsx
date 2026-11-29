@@ -449,32 +449,30 @@ function LoginForm() {
   };
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-white flex flex-col justify-between p-4 sm:p-6" dir="rtl">
+    <div className="min-h-screen bg-[#0b0c10] text-[#f5f5f7] flex flex-col justify-between p-4 sm:p-6" dir="rtl">
       {/* رأس الصفحة */}
       <header className="max-w-4xl w-full mx-auto flex items-center justify-between py-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white shadow-lg shadow-blue-500/25 pulse-ring">
-            <GraduationCap className="w-6 h-6" />
+          <div className="w-10 h-10 rounded-xl bg-[#0A84FF] flex items-center justify-center text-white">
+            <GraduationCap className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-lg font-bold tracking-tight">أكاديمية هندسة</h1>
-            <p className="text-xs text-blue-400">نظام توثيق وحماية حسابات الطلاب</p>
+            <h1 className="text-lg font-bold tracking-tight text-[#f5f5f7]">أكاديمية هندسة</h1>
+            <p className="text-xs text-zinc-400">بوابة الدخول والتسجيل الموحدة</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs font-medium text-emerald-400 bg-emerald-950/60 border border-emerald-800/40 px-3 py-1.5 rounded-full">
+        <div className="flex items-center gap-2 text-xs font-medium text-[#30D158] bg-[#30D158]/10 border border-[#30D158]/20 px-3 py-1.5 rounded-full">
           <ShieldCheck className="w-4 h-4" />
-          <span>منصة تعليمية موثقة وآمنة</span>
+          <span>حساب محمي وآمن</span>
         </div>
       </header>
 
       {/* المحتوى الرئيسي */}
       <main className="max-w-lg w-full mx-auto my-auto py-6">
-        <div className="bg-slate-900/95 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl relative overflow-hidden anim-video-text eng-cyber-card">
-          <div className="absolute -top-24 -right-24 w-48 h-48 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
-
+        <div className="bg-[#15171e] border border-white/[0.08] rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
           {/* أزرار التبديل بين تسجيل الدخول وإنشاء الحساب */}
-          <div className="bg-slate-950 p-1.5 rounded-2xl border border-slate-800 flex items-center gap-1 mb-6">
+          <div className="bg-[#101218] p-1 rounded-2xl border border-white/[0.07] flex items-center gap-1 mb-6">
             <button
               type="button"
               onClick={() => {
@@ -483,10 +481,10 @@ function LoginForm() {
                 setErrorMessage(null);
               }}
               onMouseEnter={playCyberHover}
-              className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+              className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 ${
                 mode === "LOGIN"
-                  ? "bg-blue-600 text-white shadow-lg shadow-blue-600/30"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-[#242832] text-white shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               <LogIn className="w-4 h-4" />
@@ -501,10 +499,10 @@ function LoginForm() {
                 setErrorMessage(null);
               }}
               onMouseEnter={playCyberHover}
-              className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+              className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 ${
                 mode === "REGISTER"
-                  ? "bg-blue-600 text-white shadow-lg shadow-blue-600/30"
-                  : "text-slate-400 hover:text-white"
+                  ? "bg-[#242832] text-white shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               <UserPlus className="w-4 h-4" />
@@ -739,7 +737,7 @@ function LoginForm() {
                 disabled={isLoading}
                 onMouseEnter={playCyberHover}
                 onClick={playCyberClick}
-                className="w-full py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-600/30 disabled:opacity-50 hover:scale-[1.01] active:scale-[0.99]"
+                className="w-full py-3.5 bg-[#0A84FF] hover:bg-[#2E96FF] text-white rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition-all disabled:opacity-50 active:scale-[0.98]"
               >
                 <span>{isLoading ? "جاري إنشاء الحساب..." : "إنشاء الحساب وبدء التعلم"}</span>
                 <ArrowLeft className="w-4 h-4" />
@@ -927,7 +925,7 @@ function LoginForm() {
                 disabled={isLoading}
                 onMouseEnter={playCyberHover}
                 onClick={playCyberClick}
-                className="w-full py-3.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-600/30 disabled:opacity-50 hover:scale-[1.01] active:scale-[0.99]"
+                className="w-full py-3.5 bg-[#0A84FF] hover:bg-[#2E96FF] text-white rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition-all disabled:opacity-50 active:scale-[0.98]"
               >
                 <span>{isLoading ? "جاري التحقق من بيانات الدخول..." : "تسجيل الدخول للمنصة"}</span>
                 <ArrowLeft className="w-4 h-4" />

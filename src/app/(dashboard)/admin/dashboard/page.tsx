@@ -200,7 +200,7 @@ export default function AdminDashboardPage() {
         <div className="flex items-center gap-2">
           <button
             onClick={fetchStats}
-            className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white transition-all text-xs flex items-center gap-1.5"
+            className="p-2.5 px-3.5 rounded-xl bg-[#1d2028] hover:bg-[#272b36] border border-white/[0.08] text-zinc-300 hover:text-white transition-all text-xs flex items-center gap-1.5 active:scale-[0.98]"
             title="تحديث البيانات"
           >
             <RefreshCw className="w-4 h-4" />
@@ -209,7 +209,7 @@ export default function AdminDashboardPage() {
 
           <button
             onClick={() => router.push("/admin/subjects")}
-            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-lg shadow-blue-600/20"
+            className="px-4 py-2.5 bg-[#0A84FF] hover:bg-[#2E96FF] text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-[0.98]"
           >
             <Video className="w-4 h-4" />
             <span>رفع وإدارة الفيديوهات والمواد</span>
@@ -219,16 +219,16 @@ export default function AdminDashboardPage() {
 
       {/* تنبيه الحسابات المقفولة إن وجدت */}
       {stats?.lockedStudents > 0 && (
-        <div className="p-4 bg-gradient-to-r from-red-950/60 via-red-900/30 to-slate-900 border border-red-500/40 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
+        <div className="p-4 bg-[#15171e] border border-[#FF453A]/30 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-500/20 border border-red-500/30 flex items-center justify-center text-red-400 flex-shrink-0 animate-pulse">
-              <ShieldAlert className="w-6 h-6" />
+            <div className="w-10 h-10 rounded-xl bg-[#FF453A]/15 border border-[#FF453A]/25 flex items-center justify-center text-[#FF6961] flex-shrink-0">
+              <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-sm font-bold text-white flex items-center gap-2">
+              <div className="text-sm font-bold text-[#f5f5f7] flex items-center gap-2">
                 <span>تنبيه أمني عاجل: يوجد {stats.lockedStudents} حساب طالب مقفول حالياً!</span>
               </div>
-              <div className="text-xs text-slate-400 mt-0.5">
+              <div className="text-xs text-zinc-400 mt-0.5">
                 تم رصد محاولات دخول بأجهزة غير مصرحة أو حسابات Google مختلفة. يرجى المراجعة لفك الحظر.
               </div>
             </div>
@@ -236,7 +236,7 @@ export default function AdminDashboardPage() {
 
           <button
             onClick={() => router.push("/admin/locked-accounts")}
-            className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 flex-shrink-0 shadow-lg shadow-red-900/40"
+            className="px-4 py-2 bg-[#FF453A] hover:bg-[#FF6961] text-white rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 flex-shrink-0 active:scale-[0.98]"
           >
             <span>فحص الحسابات المحظورة</span>
             <ArrowUpRight className="w-4 h-4" />
@@ -247,67 +247,67 @@ export default function AdminDashboardPage() {
       {/* بطاقات الإحصائيات الأربع الرئيسية */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* إجمالي الإيرادات */}
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 relative overflow-hidden">
+        <div className="bg-[#15171e] border border-white/[0.08] rounded-2xl p-5 relative overflow-hidden">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">إجمالي الإيرادات</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
+            <span className="text-xs font-medium text-zinc-400">إجمالي الإيرادات</span>
+            <div className="w-8 h-8 rounded-lg bg-[#30D158]/12 text-[#30D158] flex items-center justify-center">
               <CreditCard className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold text-white font-mono">
-            {stats?.totalRevenue?.toLocaleString("ar-EG") || 0} <span className="text-sm font-normal text-emerald-400">ج.م</span>
+          <div className="text-2xl font-bold text-[#f5f5f7] font-mono tabular-nums">
+            {stats?.totalRevenue?.toLocaleString("ar-EG") || 0} <span className="text-sm font-normal text-[#30D158]">ج.م</span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-2 flex items-center gap-1">
-            <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+          <div className="text-[11px] text-zinc-500 mt-2 flex items-center gap-1">
+            <TrendingUp className="w-3.5 h-3.5 text-[#30D158]" />
             <span>مدفوعات مؤكدة عبر Paymob / المحافظ</span>
           </div>
         </div>
 
         {/* إجمالي الطلاب */}
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 relative overflow-hidden">
+        <div className="bg-[#15171e] border border-white/[0.08] rounded-2xl p-5 relative overflow-hidden">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">إجمالي الطلاب المسجلين</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center">
+            <span className="text-xs font-medium text-zinc-400">إجمالي الطلاب المسجلين</span>
+            <div className="w-8 h-8 rounded-lg bg-[#0A84FF]/12 text-[#409CFF] flex items-center justify-center">
               <Users className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold text-white font-mono">
-            {stats?.totalStudents || 0} <span className="text-sm font-normal text-slate-400">طالب</span>
+          <div className="text-2xl font-bold text-[#f5f5f7] font-mono tabular-nums">
+            {stats?.totalStudents || 0} <span className="text-sm font-normal text-zinc-400">طالب</span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-2">
+          <div className="text-[11px] text-zinc-500 mt-2">
             منهم {stats?.activeStudents || 0} حساب نشط وموثق
           </div>
         </div>
 
         {/* الحسابات المقفولة */}
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 relative overflow-hidden">
+        <div className="bg-[#15171e] border border-white/[0.08] rounded-2xl p-5 relative overflow-hidden">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">الحسابات المحظورة أمنياً</span>
-            <div className="w-8 h-8 rounded-lg bg-red-500/10 text-red-400 flex items-center justify-center">
+            <span className="text-xs font-medium text-zinc-400">الحسابات المحظورة أمنياً</span>
+            <div className="w-8 h-8 rounded-lg bg-[#FF453A]/12 text-[#FF6961] flex items-center justify-center">
               <ShieldAlert className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold text-red-400 font-mono">
-            {stats?.lockedStudents || 0} <span className="text-sm font-normal text-slate-400">حساب</span>
+          <div className="text-2xl font-bold text-[#FF6961] font-mono tabular-nums">
+            {stats?.lockedStudents || 0} <span className="text-sm font-normal text-zinc-400">حساب</span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-2">
+          <div className="text-[11px] text-zinc-500 mt-2">
             تم إيقافهم لحماية المحتوى ومكافحة المشاركة
           </div>
         </div>
 
         {/* عدد المواد */}
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 relative overflow-hidden">
+        <div className="bg-[#15171e] border border-white/[0.08] rounded-2xl p-5 relative overflow-hidden">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">المواد النشطة</span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-400 flex items-center justify-center">
+            <span className="text-xs font-medium text-zinc-400">المواد النشطة</span>
+            <div className="w-8 h-8 rounded-lg bg-[#0A84FF]/12 text-[#409CFF] flex items-center justify-center">
               <BookOpen className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold text-white font-mono">
-            {topSubjects?.length || 0} <span className="text-sm font-normal text-slate-400">مواد هندسية</span>
+          <div className="text-2xl font-bold text-[#f5f5f7] font-mono tabular-nums">
+            {topSubjects?.length || 0} <span className="text-sm font-normal text-zinc-400">مواد هندسية</span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-2">
-            سعر المادة: 50 ج.م للطالب
+          <div className="text-[11px] text-zinc-500 mt-2">
+            إدارة الدروس والملفات والامتحانات
           </div>
         </div>
       </div>

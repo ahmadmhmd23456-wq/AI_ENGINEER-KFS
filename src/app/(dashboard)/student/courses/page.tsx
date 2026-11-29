@@ -280,23 +280,23 @@ export default function StudentCoursesPage() {
   return (
     <div className="space-y-6" dir="rtl">
       {/* بطاقة ترحيبية ومعلومات الدفعة */}
-      <div className="eng-scroll-item fox-scroll-item bg-gradient-to-r from-blue-950/60 via-indigo-950/40 to-slate-900 border border-blue-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+      <div className="bg-[#15171e] border border-white/[0.08] rounded-3xl p-6 sm:p-8 relative overflow-hidden">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="px-3 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-full text-xs font-bold flex items-center gap-1.5">
-                <GraduationCap className="w-4 h-4" />
+              <span className="px-3 py-1 bg-[#1d2028] text-zinc-200 border border-white/[0.08] rounded-full text-xs font-semibold flex items-center gap-1.5">
+                <GraduationCap className="w-4 h-4 text-[#409CFF]" />
                 <span>{user?.academicLevel?.name || "إعدادي هندسة"}</span>
               </span>
             </div>
 
-            <h1 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2 flex-wrap">
+            <h1 className="text-xl sm:text-2xl font-bold text-[#f5f5f7] flex items-center gap-2 flex-wrap tracking-tight">
               <span>مرحباً يا بشمهندس، {user?.name || ""}</span>
-              <span className="eng-icon-wave text-amber-400">
+              <span className="eng-icon-wave text-[#0A84FF]">
                 <Hand className="w-6 h-6" />
               </span>
             </h1>
-            <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
+            <p className="text-xs text-zinc-400 max-w-2xl leading-relaxed">
               {isPrepUser
                 ? "مقررات وتدريبات الفرقة الإعدادية العامة. يمكنك الدخول لأي مادة لمتابعة المحاضرات والشيتات وبنوك الأسئلة."
                 : "مقرراتك وتدريباتك الدراسية المسجلة. يمكنك الدخول لأي مادة لمتابعة المحاضرات والشيتات وبنوك الأسئلة، أو مراجعة بيانات قسمك من صفحة حسابي."}
@@ -304,15 +304,15 @@ export default function StudentCoursesPage() {
           </div>
 
           {/* محدد الترم الدراسي */}
-          <div className="bg-slate-950 p-1.5 rounded-2xl border border-slate-800 flex items-center gap-1 self-start lg:self-auto">
+          <div className="bg-[#101218] p-1 rounded-xl border border-white/[0.08] flex items-center gap-1 self-start lg:self-auto">
             <button
               onClick={() => {
                 playWhoosh();
                 setCurrentTerm(1);
               }}
               onMouseEnter={playCyberHover}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                currentTerm === 1 ? "bg-blue-600 text-white shadow-md shadow-blue-600/30" : "text-slate-400 hover:text-white"
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+                currentTerm === 1 ? "bg-[#0A84FF] text-white" : "text-zinc-400 hover:text-[#f5f5f7]"
               }`}
             >
               الترم الأول
@@ -323,8 +323,8 @@ export default function StudentCoursesPage() {
                 setCurrentTerm(2);
               }}
               onMouseEnter={playCyberHover}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                currentTerm === 2 ? "bg-blue-600 text-white shadow-md shadow-blue-600/30" : "text-slate-400 hover:text-white"
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+                currentTerm === 2 ? "bg-[#0A84FF] text-white" : "text-zinc-400 hover:text-[#f5f5f7]"
               }`}
             >
               الترم الثاني
@@ -344,22 +344,22 @@ export default function StudentCoursesPage() {
         if (lockedCount === 0) return null;
 
         return (
-          <div className="bg-gradient-to-r from-amber-950/60 via-orange-950/40 to-slate-900 border border-amber-500/40 rounded-3xl p-5 sm:p-6 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="bg-[#15171e] border border-white/[0.08] rounded-3xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-300 text-[11px] font-bold">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0A84FF]/12 border border-[#0A84FF]/25 text-[#409CFF] text-[11px] font-semibold">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>باقة العرض الكامل للترم — وفّر أكثر!</span>
+                <span>باقة العرض الكامل للترم — وفّر أكثر</span>
               </div>
-              <h2 className="text-base sm:text-lg font-bold text-white">
-                فعّل كل مواد القسم دفعة واحدة بـ <span className="text-amber-300 font-mono">1200 ج.م</span> فقط!
+              <h2 className="text-base sm:text-lg font-bold text-[#f5f5f7]">
+                فعّل كل مواد القسم دفعة واحدة بـ <span className="text-[#409CFF] font-mono tabular-nums">1200 ج.م</span> فقط
               </h2>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                سعر المادة الواحدة <span className="font-mono font-bold text-emerald-400">300 ج.م</span>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                سعر المادة الواحدة <span className="font-mono font-semibold text-zinc-200 tabular-nums">300 ج.م</span>
                 {savings > 0 && (
                   <>
                     {" "}— بدلاً من{" "}
-                    <span className="line-through text-slate-400 font-mono">{singleSubjectsTotal} ج.م</span>
-                    {" "}(وفّر <span className="font-bold text-amber-300 font-mono">{savings} ج.م</span> عند شحن كل المواد معاً)
+                    <span className="line-through text-zinc-500 font-mono tabular-nums">{singleSubjectsTotal} ج.م</span>
+                    {" "}(وفّر <span className="font-semibold text-[#30D158] font-mono tabular-nums">{savings} ج.م</span> عند شحن كل المواد معاً)
                   </>
                 )}
               </p>
@@ -376,7 +376,7 @@ export default function StudentCoursesPage() {
                   setIsActivationOpen(true);
                 }}
                 onMouseEnter={playCyberHover}
-                className="px-5 py-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-amber-900/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                className="px-5 py-3 bg-[#0A84FF] hover:bg-[#2E96FF] text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
               >
                 <Zap className="w-4 h-4" />
                 <span>تفعيل عرض كل المواد (1200 ج.م)</span>
@@ -423,20 +423,20 @@ export default function StudentCoursesPage() {
             <div
               key={sub.id}
               onMouseEnter={playCyberHover}
-              className={`eng-scroll-item fox-scroll-item ${scrollDelay} rounded-2xl border p-5 transition-all flex flex-col md:flex-row md:items-center justify-between gap-5 ${
+              className={`rounded-2xl border p-5 transition-all flex flex-col md:flex-row md:items-center justify-between gap-5 ${
                 isUnlocked
-                  ? "bg-slate-900/95 border-emerald-500/30 shadow-lg shadow-emerald-950/10 hover:border-emerald-500/50"
-                  : "bg-slate-900/70 border-slate-800 hover:border-blue-500/40"
+                  ? "bg-[#15171e] border-[#30D158]/25 hover:border-[#30D158]/45"
+                  : "bg-[#15171e] border-white/[0.08] hover:border-white/[0.18]"
               }`}
             >
               {/* الجانب الأيمن: الترتيب، الأيقونة، الاسم، والوصف */}
               <div className="flex items-start gap-4 flex-1">
                 {/* رقم ترتيب المادة */}
                 <div
-                  className={`w-12 h-12 rounded-2xl flex-shrink-0 flex items-center justify-center font-bold text-sm font-mono border ${
+                  className={`w-12 h-12 rounded-2xl flex-shrink-0 flex items-center justify-center font-bold text-sm font-mono tabular-nums border ${
                     isUnlocked
-                      ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                      : "bg-slate-950 text-slate-400 border-slate-800"
+                      ? "bg-[#30D158]/10 text-[#30D158] border-[#30D158]/25"
+                      : "bg-[#101218] text-zinc-400 border-white/[0.08]"
                   }`}
                 >
                   {sub.order ? (sub.order < 10 ? `0${sub.order}` : sub.order) : `0${index + 1}`}
@@ -444,11 +444,11 @@ export default function StudentCoursesPage() {
 
                 <div className="space-y-1.5 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-base font-bold text-white hover:text-blue-400 transition-colors">
+                    <span className="text-base font-bold text-[#f5f5f7]">
                       {sub.name}
                     </span>
                     {sub.code && (
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono text-slate-400 bg-slate-950 border border-slate-800">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono text-zinc-400 bg-[#101218] border border-white/[0.07]">
                         {sub.code}
                       </span>
                     )}
@@ -458,48 +458,48 @@ export default function StudentCoursesPage() {
                       (() => {
                         const subDept = DEPARTMENTS.find((d) => d.id === sub.department);
                         return subDept ? (
-                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${subDept.tagClass}`}>
-                            تخصص: {subDept.shortName}
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#1d2028] text-zinc-300 border border-white/[0.08]">
+                            {subDept.shortName}
                           </span>
                         ) : null;
                       })()
                     ) : (
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold border bg-purple-500/10 text-purple-300 border-purple-500/20">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#1d2028] text-zinc-300 border border-white/[0.08]">
                         عامة مشتركة
                       </span>
                     )}
 
                     {isUnlocked ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#30D158]/15 text-[#30D158] border border-[#30D158]/25">
                         <CheckCircle2 className="w-3 h-3" />
                         <span>مفعلة بحسابك</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400">
-                        <Lock className="w-3 h-3 text-slate-500" />
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#1d2028] text-zinc-400 border border-white/[0.06]">
+                        <Lock className="w-3 h-3 text-zinc-500" />
                         <span>غير مشتركة</span>
                       </span>
                     )}
                   </div>
 
-                  <p className="text-xs text-slate-400 leading-relaxed max-w-2xl">
+                  <p className="text-xs text-zinc-400 leading-relaxed max-w-2xl">
                     {sub.description || "شرح تفصيلي للمنهج، محاضرات فيديو، شيتات تمارين محلولة وامتحانات دورية."}
                   </p>
 
                   {/* إحصائيات المحتوى الداخلي */}
-                  <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-400 pt-1">
+                  <div className="flex flex-wrap items-center gap-4 text-[11px] text-zinc-400 pt-1">
                     <span className="flex items-center gap-1.5">
-                      <Video className="w-3.5 h-3.5 text-blue-400" />
+                      <Video className="w-3.5 h-3.5 text-[#409CFF]" />
                       <span>{sub._count?.lessons || 2} حصص ومحاضرات</span>
                     </span>
                     <span>•</span>
                     <span className="flex items-center gap-1.5">
-                      <FileQuestion className="w-3.5 h-3.5 text-indigo-400" />
+                      <FileQuestion className="w-3.5 h-3.5 text-[#409CFF]" />
                       <span>{sub._count?.exams || 1} امتحانات تفاعلية</span>
                     </span>
                     <span>•</span>
                     <span className="flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5 text-emerald-400" />
+                      <FileText className="w-3.5 h-3.5 text-[#30D158]" />
                       <span>شيتات وملخصات PDF</span>
                     </span>
                   </div>
@@ -507,12 +507,12 @@ export default function StudentCoursesPage() {
               </div>
 
               {/* الجانب الأيسر: السعر وزر الإجراء */}
-              <div className="flex items-center md:flex-col md:items-end justify-between md:justify-center gap-3 pt-3 md:pt-0 border-t md:border-t-0 border-slate-800/80 flex-shrink-0">
+              <div className="flex items-center md:flex-col md:items-end justify-between md:justify-center gap-3 pt-3 md:pt-0 border-t md:border-t-0 border-white/[0.08] flex-shrink-0">
                 <div className="text-right md:text-left">
-                  <div className="text-base font-bold font-mono text-emerald-400">
+                  <div className="text-base font-bold font-mono tabular-nums text-[#f5f5f7]">
                     {sub.price} ج.م
                   </div>
-                  <div className="text-[10px] text-slate-400">سعر المادة الواحدة</div>
+                  <div className="text-[10px] text-zinc-400">سعر المادة الواحدة</div>
                 </div>
 
                 {isUnlocked ? (
@@ -522,7 +522,7 @@ export default function StudentCoursesPage() {
                       router.push(`/student/courses/${sub.id}`);
                     }}
                     onMouseEnter={playCyberHover}
-                    className="py-2.5 px-5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-900/30 whitespace-nowrap hover:scale-105 active:scale-95"
+                    className="py-2.5 px-5 bg-[#30D158] hover:bg-[#38DC61] text-[#051a0b] rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all whitespace-nowrap active:scale-[0.98]"
                   >
                     <span>الدخول للمادة والمحاضرات</span>
                     <ArrowLeft className="w-4 h-4" />
@@ -536,7 +536,7 @@ export default function StudentCoursesPage() {
                       setIsActivationOpen(true);
                     }}
                     onMouseEnter={playCyberHover}
-                    className="py-2.5 px-5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-600/30 whitespace-nowrap hover:scale-105 active:scale-95"
+                    className="py-2.5 px-5 bg-[#0A84FF] hover:bg-[#2E96FF] text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all whitespace-nowrap active:scale-[0.98]"
                   >
                     <span>شحن هذه المادة ({sub.price} ج.م)</span>
                     <Lock className="w-4 h-4" />
@@ -550,44 +550,36 @@ export default function StudentCoursesPage() {
 
       {/* مودال طلب تفعيل مادة واحدة (300 ج.م) أو عرض كل المواد (1200 ج.م) */}
       {isActivationOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm anim-video-modal" dir="rtl">
-          <div className="bg-slate-900 border border-slate-700/80 rounded-3xl max-w-md w-full p-6 shadow-2xl relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-48 h-48 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none" />
-
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md" dir="rtl">
+          <div className="bg-[#15171e] border border-white/[0.1] rounded-3xl max-w-md w-full p-6 shadow-2xl relative overflow-hidden">
             <button
               onClick={() => {
                 playCyberClick();
                 setIsActivationOpen(false);
                 setSelectedSubjectToBuy(null);
               }}
-              className="absolute top-4 left-4 p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800/60 transition-all"
+              className="absolute top-4 left-4 p-2 text-zinc-400 hover:text-white rounded-xl hover:bg-white/[0.06] transition-all"
             >
               <X className="w-5 h-5" />
             </button>
 
             {/* رأس النافذة */}
             <div className="text-center mb-4">
-              <div
-                className={`w-14 h-14 rounded-2xl border flex items-center justify-center mx-auto mb-3 shadow-lg ${
-                  activationMode === "BUNDLE"
-                    ? "bg-amber-500/15 text-amber-300 border-amber-500/35 shadow-amber-500/10"
-                    : "bg-emerald-500/15 text-emerald-400 border-emerald-500/30 shadow-emerald-500/10"
-                }`}
-              >
-                {activationMode === "BUNDLE" ? <Sparkles className="w-7 h-7" /> : <Lock className="w-7 h-7" />}
+              <div className="w-12 h-12 rounded-2xl bg-[#0A84FF]/15 text-[#409CFF] border border-[#0A84FF]/25 flex items-center justify-center mx-auto mb-3">
+                {activationMode === "BUNDLE" ? <Sparkles className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
               </div>
-              <h3 className="text-lg font-bold text-white">
+              <h3 className="text-lg font-bold text-[#f5f5f7]">
                 {activationMode === "BUNDLE" ? "تفعيل عرض كل المواد" : "شحن وتفعيل مادة واحدة"}
               </h3>
-              <p className="text-xs text-slate-400 mt-1">
+              <p className="text-xs text-zinc-400 mt-1">
                 {activationMode === "BUNDLE"
                   ? `الباقة الكاملة لجميع مواد الترم (${termSubjects.length} مواد)`
                   : selectedSubjectToBuy?.name || "مادة واحدة"}
               </p>
             </div>
 
-            {/* اختيار نوع الشحن: مادة واحدة (300 ج.م) أو عرض كل المواد (1200 ج.م) */}
-            <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-950 border border-slate-800 rounded-2xl mb-4 text-xs">
+            {/* اختيار نوع الشحن */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#101218] border border-white/[0.07] rounded-2xl mb-4 text-xs">
               <button
                 type="button"
                 onClick={() => {
@@ -598,14 +590,14 @@ export default function StudentCoursesPage() {
                     if (fallback) setSelectedSubjectToBuy(fallback);
                   }
                 }}
-                className={`py-2.5 px-2 rounded-xl font-bold flex flex-col items-center justify-center gap-0.5 transition-all ${
+                className={`py-2.5 px-2 rounded-xl font-semibold flex flex-col items-center justify-center gap-0.5 transition-all ${
                   activationMode === "SINGLE"
-                    ? "bg-blue-600 text-white shadow"
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-[#242832] text-white"
+                    : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
                 <span>مادة واحدة</span>
-                <span className="font-mono text-[11px]">{selectedSubjectToBuy?.price || 300} ج.م</span>
+                <span className="font-mono text-[11px] tabular-nums">{selectedSubjectToBuy?.price || 300} ج.م</span>
               </button>
 
               <button
@@ -614,69 +606,63 @@ export default function StudentCoursesPage() {
                   playCyberClick();
                   setActivationMode("BUNDLE");
                 }}
-                className={`py-2.5 px-2 rounded-xl font-bold flex flex-col items-center justify-center gap-0.5 transition-all ${
+                className={`py-2.5 px-2 rounded-xl font-semibold flex flex-col items-center justify-center gap-0.5 transition-all ${
                   activationMode === "BUNDLE"
-                    ? "bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 shadow"
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-[#0A84FF] text-white"
+                    : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="eng-icon-glow text-orange-400">
+                  <span className="eng-icon-glow">
                     <Flame className="w-3.5 h-3.5" />
                   </span>
                   <span>عرض كل المواد</span>
                 </span>
-                <span className="font-mono text-[11px]">{BUNDLE_PRICE} ج.م</span>
+                <span className="font-mono text-[11px] tabular-nums">{BUNDLE_PRICE} ج.م</span>
               </button>
             </div>
 
             <div className="text-center mb-4">
-              <div
-                className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full font-mono font-bold text-sm border ${
-                  activationMode === "BUNDLE"
-                    ? "bg-amber-500/15 border-amber-500/35 text-amber-300"
-                    : "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
-                }`}
-              >
+              <div className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full font-mono font-semibold text-sm border bg-[#101218] border-white/[0.08] text-[#f5f5f7]">
                 <span>المبلغ المطلوب تحويله:</span>
-                <span>
+                <span className="text-[#409CFF] tabular-nums">
                   {activationMode === "BUNDLE" ? BUNDLE_PRICE : selectedSubjectToBuy?.price || 300} ج.م
                 </span>
               </div>
             </div>
 
             {/* تنبيه وتوضيح سياسة التفعيل */}
-            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs leading-relaxed mb-4">
-              <div className="font-bold flex items-center gap-1.5 mb-1 text-amber-200">
-                <span className="eng-icon-glow text-amber-400">
+            <div className="p-3.5 rounded-2xl bg-[#FF9F0A]/10 border border-[#FF9F0A]/25 text-[#FFB340] text-xs leading-relaxed mb-4">
+              <div className="font-bold flex items-center gap-1.5 mb-1">
+                <span className="eng-icon-glow">
                   <AlertTriangle className="w-4 h-4" />
                 </span>
                 <span>تنبيه هـام:</span>
               </div>
-              <div>
+              <div className="text-zinc-200">
                 التفعيل يتم يدوياً عن طريق <span className="font-bold text-white">م/ أحمد</span> فور تأكيد التحويل لضمان أمان حسابك.
               </div>
             </div>
 
-            {/* بيانات التحويل (فودافون كاش / انستا باي) */}
-            <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 mb-5 space-y-3">
+            {/* بيانات التحويل */}
+            <div className="bg-[#101218] border border-white/[0.08] rounded-2xl p-4 mb-5 space-y-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">طريقة التحويل:</span>
-                <span className="font-bold text-slate-200 flex items-center gap-1">
-                  <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="text-zinc-400">طريقة التحويل:</span>
+                <span className="font-semibold text-zinc-200 flex items-center gap-1">
+                  <Smartphone className="w-3.5 h-3.5 text-[#30D158]" />
                   <span>فودافون كاش / انستا باي</span>
                 </span>
               </div>
 
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">اسم المستلم المعتمد:</span>
+                <span className="text-zinc-400">اسم المستلم المعتمد:</span>
                 <span className="font-bold text-white">sobhy m</span>
               </div>
 
-              <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between">
+              <div className="pt-2 border-t border-white/[0.07] flex items-center justify-between">
                 <div>
-                  <div className="text-[10px] text-slate-400">رقم فودافون كاش / انستا باي:</div>
-                  <div className="text-base font-bold font-mono text-emerald-400 tracking-wider">
+                  <div className="text-[10px] text-zinc-400">رقم فودافون كاش / انستا باي:</div>
+                  <div className="text-base font-bold font-mono text-[#30D158] tracking-wider">
                     01002051553
                   </div>
                 </div>
@@ -689,16 +675,16 @@ export default function StudentCoursesPage() {
                     playSuccessChime();
                     setTimeout(() => setCopiedPhone(false), 2500);
                   }}
-                  className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 border border-slate-700 transition-all hover:scale-105 active:scale-95"
+                  className="py-1.5 px-3 rounded-xl bg-[#1d2028] hover:bg-[#272b36] text-zinc-200 text-xs font-semibold flex items-center gap-1.5 border border-white/[0.08] transition-all active:scale-[0.98]"
                 >
                   {copiedPhone ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-emerald-400">تم النسخ!</span>
+                      <Check className="w-3.5 h-3.5 text-[#30D158]" />
+                      <span className="text-[#30D158]">تم النسخ!</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5 text-slate-400" />
+                      <Copy className="w-3.5 h-3.5 text-zinc-400" />
                       <span>نسخ الرقم</span>
                     </>
                   )}
@@ -706,7 +692,7 @@ export default function StudentCoursesPage() {
               </div>
             </div>
 
-            {/* زر التواصل عبر الواتساب */}
+            {/* أزرار الإجراء */}
             <div className="space-y-2">
               <button
                 type="button"
@@ -719,9 +705,9 @@ export default function StudentCoursesPage() {
                   const url = `https://wa.me/201002051553?text=${encodeURIComponent(msg)}`;
                   window.open(url, "_blank");
                 }}
-                className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                className="w-full py-3.5 bg-[#0A84FF] hover:bg-[#2E96FF] text-white rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
               >
-                <MessageCircle className="w-4 h-4 fill-white" />
+                <MessageCircle className="w-4 h-4" />
                 <span>
                   {activationMode === "BUNDLE"
                     ? "إرسال إيصال عرض كل المواد (1200 ج.م)"
@@ -736,7 +722,7 @@ export default function StudentCoursesPage() {
                   setIsActivationOpen(false);
                   setSelectedSubjectToBuy(null);
                 }}
-                className="w-full py-2.5 bg-slate-800/80 hover:bg-slate-800 text-slate-300 rounded-xl text-xs font-semibold transition-all"
+                className="w-full py-2.5 bg-[#1d2028] hover:bg-[#272b36] text-zinc-300 border border-white/[0.07] rounded-xl text-xs font-semibold transition-all"
               >
                 إغلاق
               </button>
