@@ -11,6 +11,25 @@ export async function GET() {
     const totalStudents = await prisma.user.count({ where: { role: "STUDENT" } });
     const lockedStudents = await prisma.user.count({ where: { status: "LOCKED" } });
     const activeStudents = await prisma.user.count({ where: { status: "ACTIVE", role: "STUDENT" } });
+    const aiWarnedStudents = await prisma.user.count({
+      where: {
+        role: "STUDENT",
+        OR: [
+          {
+            auditLogs: {
+              some: {
+                action: { in: ["AI_ABUSE_WARNING", "AI_ABUSE_REPORTED"] },
+                resolvedAt: null,
+              },
+            },
+          },
+          {
+            status: "ACTIVE",
+            aiSecrets: { some: { category: "ABUSE_WARN" } },
+          },
+        ],
+      },
+    });
 
     // 2. إحصائيات الإيرادات
     const completedPurchases = await prisma.purchase.findMany({
@@ -62,6 +81,7 @@ export async function GET() {
         totalStudents,
         lockedStudents,
         activeStudents,
+        aiWarnedStudents,
         totalRevenue,
       },
       topSubjects: subjects,

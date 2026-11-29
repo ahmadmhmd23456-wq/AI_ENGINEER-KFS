@@ -577,6 +577,21 @@ async function handleInsultWarning(params: {
   });
 
   if (existingWarns === 0) {
+    // توثيق التحذير الأول في سجل الرقابة ليظهر للأدمن فوراً في لوحة تحذيرات الذكاء الاصطناعي
+    try {
+      await prisma.auditLog.create({
+        data: {
+          userId: params.userId,
+          action: "AI_ABUSE_WARNING",
+          ipAddress: params.ipAddress || "unknown",
+          userAgent: params.userAgent || "web-chat",
+          reason: "تحذير أول من نموذج الذكاء الاصطناعي بإمكانية قفل الحساب بسبب ألفاظ غير لائقة في الشات",
+        },
+      });
+    } catch {
+      // تجاهل أي خطأ في تسجيل التحذير الأول
+    }
+
     return {
       reply:
         "لو اتكرر الكلام ده هيوصل للأدمن وممكن يقفل عليك المنصة، أنا هنا علشان أساعدك مش عشان تشتمني.",

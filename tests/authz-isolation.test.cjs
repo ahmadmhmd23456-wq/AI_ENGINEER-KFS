@@ -329,6 +329,7 @@ function applyPrismaSelect(obj, select) {
 }
 
 const platformSettingsStore = {};
+const aiSecretsStore = [];
 
 const deviceSessions = [
   {
@@ -374,7 +375,45 @@ const prismaMock = {
       }
       return null;
     },
-    findMany: async () => [],
+    findMany: async ({ where, select } = {}) => {
+      if (where?.role === "STUDENT" && Array.isArray(where?.OR)) {
+        return Object.values(users)
+          .filter((u) => u.role === "STUDENT")
+          .filter((u) => {
+            const hasWarnSecret = aiSecretsStore.some(
+              (s) => s.userId === u.id && s.category === "ABUSE_WARN"
+            );
+            const hasWarnAudit = recordedAudits.some(
+              (a) =>
+                a.userId === u.id &&
+                ["AI_ABUSE_WARNING", "AI_ABUSE_REPORTED", "ADMIN_AI_ABUSE_LOCK"].includes(a.action)
+            );
+            return hasWarnSecret || hasWarnAudit;
+          })
+          .map((u) => ({
+            ...u,
+            updatedAt: new Date(),
+            createdAt: new Date(),
+            aiSecrets: aiSecretsStore.filter(
+              (s) => s.userId === u.id && s.category === "ABUSE_WARN"
+            ),
+            auditLogs: recordedAudits
+              .filter((a) => a.userId === u.id)
+              .map((a, idx) => ({
+                id: a.id || `aud_w_${idx}`,
+                action: a.action,
+                reason: a.reason,
+                adminNotes: a.adminNotes || null,
+                ipAddress: a.ipAddress || "127.0.0.1",
+                userAgent: a.userAgent || "ua",
+                resolvedAt: a.resolvedAt || null,
+                createdAt: a.createdAt || new Date(),
+                resolvedBy: null,
+              })),
+          }));
+      }
+      return [];
+    },
     update: async ({ where, data }) => {
       const target = users[where.id];
       if (!target) throw new Error("User not found");
@@ -524,14 +563,94 @@ const prismaMock = {
       });
       return a;
     },
-    findMany: async () => [],
+    findMany: async ({ where, select } = {}) => {
+      if (where?.role === "STUDENT" && Array.isArray(where?.OR)) {
+        return Object.values(users)
+          .filter((u) => u.role === "STUDENT")
+          .filter((u) => {
+            const hasWarnSecret = aiSecretsStore.some(
+              (s) => s.userId === u.id && s.category === "ABUSE_WARN"
+            );
+            const hasWarnAudit = recordedAudits.some(
+              (a) =>
+                a.userId === u.id &&
+                ["AI_ABUSE_WARNING", "AI_ABUSE_REPORTED", "ADMIN_AI_ABUSE_LOCK"].includes(a.action)
+            );
+            return hasWarnSecret || hasWarnAudit;
+          })
+          .map((u) => ({
+            ...u,
+            updatedAt: new Date(),
+            createdAt: new Date(),
+            aiSecrets: aiSecretsStore.filter(
+              (s) => s.userId === u.id && s.category === "ABUSE_WARN"
+            ),
+            auditLogs: recordedAudits
+              .filter((a) => a.userId === u.id)
+              .map((a, idx) => ({
+                id: a.id || `aud_w_${idx}`,
+                action: a.action,
+                reason: a.reason,
+                adminNotes: a.adminNotes || null,
+                ipAddress: a.ipAddress || "127.0.0.1",
+                userAgent: a.userAgent || "ua",
+                resolvedAt: a.resolvedAt || null,
+                createdAt: a.createdAt || new Date(),
+                resolvedBy: null,
+              })),
+          }));
+      }
+      return [];
+    },
   },
   auditLog: {
     create: async ({ data }) => {
-      recordedAudits.push(data);
-      return { id: "aud_" + recordedAudits.length, ...data };
+      const entry = {
+        id: "aud_" + (recordedAudits.length + 1),
+        createdAt: new Date(),
+        ...data,
+      };
+      recordedAudits.push(entry);
+      return entry;
+    },
+    updateMany: async ({ where, data }) => {
+      let count = 0;
+      for (const aud of recordedAudits) {
+        const matchUser = !where?.userId || aud.userId === where.userId;
+        const matchAction = !where?.action?.in || where.action.in.includes(aud.action);
+        const matchResolved =
+          where?.resolvedAt === null ? !aud.resolvedAt : true;
+        if (matchUser && matchAction && matchResolved) {
+          Object.assign(aud, data);
+          count++;
+        }
+      }
+      return { count };
     },
   },
+  aiPrivateSecret: {
+    count: async ({ where }) =>
+      aiSecretsStore.filter(
+        (s) =>
+          (!where?.userId || s.userId === where.userId) &&
+          (!where?.category || s.category === where.category)
+      ).length,
+    deleteMany: async ({ where }) => {
+      let count = 0;
+      for (let i = aiSecretsStore.length - 1; i >= 0; i--) {
+        const s = aiSecretsStore[i];
+        if (
+          (!where?.userId || s.userId === where.userId) &&
+          (!where?.category || s.category === where.category)
+        ) {
+          aiSecretsStore.splice(i, 1);
+          count++;
+        }
+      }
+      return { count };
+    },
+  },
+  $transaction: async (ops) => Promise.all(ops),
 };
 
 const prismaPath = path.join(ROOT, "src/lib/prisma.ts");
@@ -577,6 +696,7 @@ const captureBanRoute = require(path.join(ROOT, "src/app/api/security/capture-ba
 const adminLockedRoute = require(path.join(ROOT, "src/app/api/admin/locked-accounts/route.ts"));
 const adminStudentsRoute = require(path.join(ROOT, "src/app/api/admin/students/route.ts"));
 const adminStudentDetailRoute = require(path.join(ROOT, "src/app/api/admin/students/[studentId]/route.ts"));
+const adminAiWarningsRoute = require(path.join(ROOT, "src/app/api/admin/ai-warnings/route.ts"));
 const rateLimiterLib = require(path.join(ROOT, "src/lib/rate-limiter.ts"));
 const videoHelperLib = require(path.join(ROOT, "src/lib/video-helper.ts"));
 const whatsappLib = require(path.join(ROOT, "src/lib/whatsapp.ts"));
@@ -1034,4 +1154,81 @@ test("AI Companion academic solver mode detects engineering questions and safely
     '{"reactToUser":null,"sticker":null,"reply":"أول خطوة نحسب R_eq = 2 ohm\\nوبعدين I = 4 A","isInsult":false';
   const parsedTruncated = aiCompanion.parseStructuredAiOutput(truncatedJson);
   assert.equal(parsedTruncated.reply.includes("R_eq = 2 ohm"), true);
+});
+
+test("Admin AI Warnings API enforces Admin auth and handles LOCK_ACCOUNT / UNLOCK_AND_CLEAR", async () => {
+  // Seed a warned student
+  aiSecretsStore.push({
+    id: "sec_warn_1",
+    userId: "student_sub",
+    category: "ABUSE_WARN",
+    createdAt: new Date(),
+  });
+  recordedAudits.push({
+    id: "aud_warn_1",
+    userId: "student_sub",
+    action: "AI_ABUSE_WARNING",
+    reason: "تحذير أول من النموذج بإمكانية قفل الحساب",
+    ipAddress: "10.10.0.1",
+    userAgent: "ua",
+    resolvedAt: null,
+    createdAt: new Date(),
+  });
+
+  // 1. Student cannot view or act on AI warnings
+  mockSession = { user: { id: "student_sub", role: "STUDENT", status: "ACTIVE" } };
+  const forbiddenGet = await adminAiWarningsRoute.GET();
+  assert.equal(forbiddenGet.status, 403);
+  const forbiddenPost = await adminAiWarningsRoute.POST(
+    makeReq("/api/admin/ai-warnings", "POST", { userId: "student_sub", action: "LOCK_ACCOUNT" })
+  );
+  assert.equal(forbiddenPost.status, 403);
+
+  // 2. Admin retrieves warned student
+  mockSession = {
+    user: {
+      id: "admin_real",
+      email: "ahmadmhmd23456@gmail.com",
+      role: "ADMIN",
+      status: "ACTIVE",
+    },
+  };
+  const listRes = await adminAiWarningsRoute.GET();
+  assert.equal(listRes.status, 200);
+  const listData = await listRes.json();
+  assert.equal(listData.summary.unresolvedCount, 1);
+  assert.equal(listData.warnings[0].id, "student_sub");
+  assert.equal(listData.warnings[0].warningCount, 1);
+
+  // 3. Admin cannot target another admin account
+  const adminTargetRes = await adminAiWarningsRoute.POST(
+    makeReq("/api/admin/ai-warnings", "POST", { userId: "admin_real", action: "LOCK_ACCOUNT" })
+  );
+  assert.equal(adminTargetRes.status, 403);
+
+  // 4. Admin locks the warned student account
+  const lockRes = await adminAiWarningsRoute.POST(
+    makeReq("/api/admin/ai-warnings", "POST", {
+      userId: "student_sub",
+      action: "LOCK_ACCOUNT",
+      adminNotes: "قفل بسبب التطاول في الشات",
+    })
+  );
+  assert.equal(lockRes.status, 200);
+  assert.equal(users.student_sub.status, "LOCKED");
+
+  // 5. Admin unlocks & clears AI warnings
+  const unlockRes = await adminAiWarningsRoute.POST(
+    makeReq("/api/admin/ai-warnings", "POST", {
+      userId: "student_sub",
+      action: "UNLOCK_AND_CLEAR",
+      adminNotes: "تمت مراجعة الطالب وفك الحظر",
+    })
+  );
+  assert.equal(unlockRes.status, 200);
+  assert.equal(users.student_sub.status, "ACTIVE");
+  assert.equal(
+    aiSecretsStore.some((s) => s.userId === "student_sub" && s.category === "ABUSE_WARN"),
+    false
+  );
 });

@@ -244,6 +244,33 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
+      {/* تنبيه طلاب تحذيرات شات الذكاء الاصطناعي إن وجدوا */}
+      {stats?.aiWarnedStudents > 0 && (
+        <div className="p-4 bg-[#15171e] border border-[#FF9F0A]/30 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#FF9F0A]/15 border border-[#FF9F0A]/25 flex items-center justify-center text-[#FFB340] flex-shrink-0">
+              <ShieldAlert className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-sm font-bold text-[#f5f5f7] flex items-center gap-2">
+                <span>يوجد {stats.aiWarnedStudents} طالب حذّرهم نموذج الذكاء الاصطناعي من قفل الحساب</span>
+              </div>
+              <div className="text-xs text-zinc-400 mt-0.5">
+                يمكنك مراجعة سجل تحذيرات الشات واتخاذ قرار بقفل الحساب أو التنبيه عبر واتساب أو التصفير.
+              </div>
+            </div>
+          </div>
+
+          <button
+            onClick={() => router.push("/admin/ai-warnings")}
+            className="px-4 py-2 bg-[#FF9F0A] hover:bg-[#FFB340] text-black rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 flex-shrink-0 active:scale-[0.98]"
+          >
+            <span>مراجعة تحذيرات الشات</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* بطاقات الإحصائيات الأربع الرئيسية */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* إجمالي الإيرادات */}

@@ -10,6 +10,7 @@ import {
   Users,
   Search,
   ShieldAlert,
+  MessageSquareWarning,
   FileQuestion,
   CreditCard,
   Send,
@@ -25,6 +26,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const { data: session, status: authStatus } = useSession();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [lockedCount, setLockedCount] = useState(0);
+  const [aiWarnCount, setAiWarnCount] = useState(0);
 
   const userEmail = session?.user?.email?.toLowerCase().trim();
   const isAdmin =
@@ -41,7 +43,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     if (isAdmin) {
       fetch("/api/admin/locked-accounts/count")
         .then((res) => res.json())
-        .then((data) => setLockedCount(data.count || 0))
+        .then((data) => {
+          setLockedCount(data.count || 0);
+          setAiWarnCount(data.aiWarnCount || 0);
+        })
         .catch(() => {});
     }
   }, [pathname, isAdmin]);
@@ -75,6 +80,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       icon: ShieldAlert,
       badge: lockedCount > 0 ? lockedCount : null,
       badgeColor: "bg-red-500 text-white animate-pulse",
+    },
+    {
+      label: "تحذيرات شات الذكاء",
+      href: "/admin/ai-warnings",
+      icon: MessageSquareWarning,
+      badge: aiWarnCount > 0 ? aiWarnCount : null,
+      badgeColor: "bg-[#FF9F0A] text-black",
     },
     { label: "الامتحانات وبنك الأسئلة", href: "/admin/exams", icon: FileQuestion },
     { label: "المدفوعات والمبيعات", href: "/admin/payments", icon: CreditCard },
