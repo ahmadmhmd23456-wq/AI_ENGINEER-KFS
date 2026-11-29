@@ -16,6 +16,9 @@ import {
   ShieldCheck,
   ChevronDown,
   ChevronUp,
+  AlertTriangle,
+  CheckCheck,
+  Wifi,
 } from "lucide-react";
 
 export default function AdminBroadcastPage() {
@@ -198,12 +201,20 @@ export default function AdminBroadcastPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm sm:text-base font-bold text-white">ربط رقم واتساب المنصة للإرسال التلقائي</h2>
                 {waConfig?.isConnected ? (
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
-                    🟢 متصل ({waConfig.provider}) {waConfig.senderPhone ? `• ${waConfig.senderPhone}` : ""}
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1.5">
+                    <span className="eng-icon-glow text-emerald-400">
+                      <Wifi className="w-3 h-3" />
+                    </span>
+                    <span>
+                      متصل ({waConfig.provider}) {waConfig.senderPhone ? `• ${waConfig.senderPhone}` : ""}
+                    </span>
                   </span>
                 ) : (
-                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold">
-                    ⚠️ غير متصل بعد (يلزم إدخال بيانات الربط)
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold inline-flex items-center gap-1.5">
+                    <span className="eng-icon-glow text-amber-400">
+                      <AlertTriangle className="w-3 h-3" />
+                    </span>
+                    <span>غير متصل بعد (يلزم إدخال بيانات الربط)</span>
                   </span>
                 )}
               </div>
@@ -575,8 +586,9 @@ export default function AdminBroadcastPage() {
             <div className="bg-[#005c4b] p-3 rounded-xl text-white whitespace-pre-wrap rounded-br-none shadow-sm">
               {messageText.replace(/\{name\}/g, "أحمد محمود")}
             </div>
-            <div className="text-[10px] text-slate-400 mt-2 text-left font-mono">
-              {new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })} ✓✓
+            <div className="text-[10px] text-slate-400 mt-2 text-left font-mono inline-flex items-center gap-1 w-full justify-end">
+              <span>{new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}</span>
+              <CheckCheck className="w-3.5 h-3.5 text-sky-400" />
             </div>
           </div>
         </div>

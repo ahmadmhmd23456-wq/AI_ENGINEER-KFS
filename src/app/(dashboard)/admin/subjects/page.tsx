@@ -358,8 +358,15 @@ export default function AdminSubjectsPage() {
         <div className="space-y-3">
           <div className="flex items-center justify-between text-xs text-slate-400 font-mono px-1">
             <span className="flex items-center gap-1.5">
-              <ArrowUpDown className="w-3.5 h-3.5 text-blue-400" />
-              <span>ترتيب المواد (استخدم الأسهم 🔼 🔽 لتحديد الترتيب الذي يراه الطالب أولاً):</span>
+              <span className="eng-icon-float text-blue-400">
+                <ArrowUpDown className="w-3.5 h-3.5" />
+              </span>
+              <span className="inline-flex items-center gap-1 flex-wrap">
+                <span>ترتيب المواد (استخدم الأسهم</span>
+                <ChevronUp className="w-3.5 h-3.5 text-blue-400 inline" />
+                <ChevronDown className="w-3.5 h-3.5 text-blue-400 inline" />
+                <span>لتحديد الترتيب الذي يراه الطالب أولاً):</span>
+              </span>
             </span>
             <span>{filteredSubjects.length} مادة معروضة</span>
           </div>

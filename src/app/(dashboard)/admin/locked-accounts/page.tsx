@@ -209,12 +209,22 @@ export default function LockedAccountsPage() {
                       </div>
                       
                       <div className="flex flex-wrap items-center gap-3 text-[11px] pt-1">
-                        <span className="text-slate-300">
-                          📱 نوع الفون المسجل: <strong className="text-white font-mono">{student.phoneType || "هاتف غير محدد"}</strong>
+                        <span className="text-slate-300 inline-flex items-center gap-1.5">
+                          <span className="eng-icon-float text-blue-400">
+                            <Smartphone className="w-3.5 h-3.5" />
+                          </span>
+                          <span>
+                            نوع الفون المسجل: <strong className="text-white font-mono">{student.phoneType || "هاتف غير محدد"}</strong>
+                          </span>
                         </span>
                         {lastAudit.attemptedDeviceModel && (
-                          <span className="text-amber-400">
-                            ⚠️ الفون المحاول: <strong className="font-mono">{lastAudit.attemptedDeviceModel}</strong>
+                          <span className="text-amber-400 inline-flex items-center gap-1.5">
+                            <span className="eng-icon-glow text-amber-400">
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                            </span>
+                            <span>
+                              الفون المحاول: <strong className="font-mono">{lastAudit.attemptedDeviceModel}</strong>
+                            </span>
                           </span>
                         )}
                       </div>

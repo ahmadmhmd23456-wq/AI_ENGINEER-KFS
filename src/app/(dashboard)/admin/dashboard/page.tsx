@@ -21,6 +21,8 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  Radio,
+  Zap,
 } from "lucide-react";
 
 export default function AdminDashboardPage() {
@@ -479,12 +481,18 @@ export default function AdminDashboardPage() {
                   محرك الذكاء الاصطناعي الحر للطلاب (ChatGPT / Gemini)
                 </h2>
                 {aiConfig?.isConfigured ? (
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                    🟢 مفعل عبر {aiConfig.activeProvider}
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 inline-flex items-center gap-1.5">
+                    <span className="eng-icon-glow text-emerald-400">
+                      <Radio className="w-3.5 h-3.5" />
+                    </span>
+                    <span>مفعل عبر {aiConfig.activeProvider}</span>
                   </span>
                 ) : (
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                    ⚡ يعمل بالوضع التفاعلي (أضف مفتاح مجاني للذكاء الكامل)
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 inline-flex items-center gap-1.5">
+                    <span className="eng-icon-glow text-amber-400">
+                      <Zap className="w-3.5 h-3.5" />
+                    </span>
+                    <span>يعمل بالوضع التفاعلي (أضف مفتاح مجاني للذكاء الكامل)</span>
                   </span>
                 )}
               </div>

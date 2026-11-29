@@ -30,6 +30,9 @@ import {
   Copy,
   MessageCircle,
   Calendar,
+  Hand,
+  Flame,
+  AlertTriangle,
 } from "lucide-react";
 import {
   playCyberHover,
@@ -287,8 +290,11 @@ export default function StudentCoursesPage() {
               </span>
             </div>
 
-            <h1 className="text-xl sm:text-2xl font-bold text-white">
-              مرحباً يا بشمهندس، {user?.name || ""} 👋
+            <h1 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2 flex-wrap">
+              <span>مرحباً يا بشمهندس، {user?.name || ""}</span>
+              <span className="eng-icon-wave text-amber-400">
+                <Hand className="w-6 h-6" />
+              </span>
             </h1>
             <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
               {isPrepUser
@@ -614,7 +620,12 @@ export default function StudentCoursesPage() {
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                <span>🔥 عرض كل المواد</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="eng-icon-glow text-orange-400">
+                    <Flame className="w-3.5 h-3.5" />
+                  </span>
+                  <span>عرض كل المواد</span>
+                </span>
                 <span className="font-mono text-[11px]">{BUNDLE_PRICE} ج.م</span>
               </button>
             </div>
@@ -637,7 +648,10 @@ export default function StudentCoursesPage() {
             {/* تنبيه وتوضيح سياسة التفعيل */}
             <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs leading-relaxed mb-4">
               <div className="font-bold flex items-center gap-1.5 mb-1 text-amber-200">
-                <span>⚠️ تنبيه هـام:</span>
+                <span className="eng-icon-glow text-amber-400">
+                  <AlertTriangle className="w-4 h-4" />
+                </span>
+                <span>تنبيه هـام:</span>
               </div>
               <div>
                 التفعيل يتم يدوياً عن طريق <span className="font-bold text-white">م/ أحمد</span> فور تأكيد التحويل لضمان أمان حسابك.

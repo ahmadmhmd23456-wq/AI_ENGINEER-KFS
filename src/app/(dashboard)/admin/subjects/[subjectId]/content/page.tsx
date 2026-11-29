@@ -19,6 +19,10 @@ import {
   ExternalLink,
   ShieldCheck,
   Edit2,
+  FolderOpen,
+  Link2,
+  Film,
+  Star,
 } from "lucide-react";
 import { extractYoutubeId, formatDurationArabic } from "@/lib/video-helper";
 import { probeYoutubeDurationClient } from "@/lib/youtube-client";
@@ -447,13 +451,27 @@ export default function AdminSubjectContentPage({
                                     : "bg-blue-500/15 text-blue-400 border border-blue-500/30"
                                 }`}
                               >
-                                {vid.provider === "YOUTUBE"
-                                  ? "🔴 يوتيوب"
-                                  : vid.provider === "GOOGLE_DRIVE"
-                                  ? "📁 درايف"
-                                  : vid.provider === "DIRECT"
-                                  ? "🔗 مباشر"
-                                  : "🐰 Bunny"}
+                                {vid.provider === "YOUTUBE" ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Play className="w-3 h-3 fill-current" />
+                                    <span>يوتيوب</span>
+                                  </span>
+                                ) : vid.provider === "GOOGLE_DRIVE" ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <FolderOpen className="w-3 h-3" />
+                                    <span>درايف</span>
+                                  </span>
+                                ) : vid.provider === "DIRECT" ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Link2 className="w-3 h-3" />
+                                    <span>مباشر</span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Film className="w-3 h-3" />
+                                    <span>Bunny</span>
+                                  </span>
+                                )}
                               </span>
                               {vid.isPreviewFree && (
                                 <span className="px-2 py-0.5 rounded-md font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
@@ -638,8 +656,16 @@ export default function AdminSubjectContentPage({
                       : "text-slate-400 hover:text-white"
                   }`}
                 >
-                  <span className="flex items-center gap-1">🔴 يوتيوب</span>
-                  <span className="text-[9px] opacity-90 font-medium">مجاني 100% ⭐</span>
+                  <span className="flex items-center gap-1">
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>يوتيوب</span>
+                  </span>
+                  <span className="text-[9px] opacity-90 font-medium inline-flex items-center gap-0.5">
+                    <span>مجاني 100%</span>
+                    <span className="eng-icon-glow text-amber-300">
+                      <Star className="w-2.5 h-2.5 fill-current" />
+                    </span>
+                  </span>
                 </button>
 
                 <button
@@ -651,7 +677,10 @@ export default function AdminSubjectContentPage({
                       : "text-slate-400 hover:text-white"
                   }`}
                 >
-                  <span className="flex items-center gap-1">🐰 Bunny Stream</span>
+                  <span className="flex items-center gap-1">
+                    <Film className="w-3.5 h-3.5" />
+                    <span>Bunny Stream</span>
+                  </span>
                   <span className="text-[9px] opacity-75 font-normal">سيرفر مشفر</span>
                 </button>
 
@@ -664,7 +693,10 @@ export default function AdminSubjectContentPage({
                       : "text-slate-400 hover:text-white"
                   }`}
                 >
-                  <span className="flex items-center gap-1">🔗 درايف / مباشر</span>
+                  <span className="flex items-center gap-1">
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>درايف / مباشر</span>
+                  </span>
                   <span className="text-[9px] opacity-75 font-normal">Drive أو MP4</span>
                 </button>
               </div>

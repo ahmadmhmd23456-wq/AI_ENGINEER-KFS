@@ -18,6 +18,7 @@ import {
   FileText,
   Sparkles,
   RefreshCw,
+  Lightbulb,
 } from "lucide-react";
 import LatexRenderer from "@/components/common/LatexRenderer";
 
@@ -472,7 +473,12 @@ export default function AdminExamsPage() {
 
                 {q.explanation && (
                   <div className="p-2.5 bg-blue-950/30 border border-blue-800/30 rounded-xl text-[11px] text-blue-300 flex items-start gap-1.5">
-                    <span className="flex-shrink-0">💡 التفسير:</span>
+                    <span className="flex-shrink-0 inline-flex items-center gap-1 font-bold text-amber-300">
+                      <span className="eng-icon-glow">
+                        <Lightbulb className="w-3.5 h-3.5" />
+                      </span>
+                      <span>التفسير:</span>
+                    </span>
                     <div><LatexRenderer content={q.explanation} /></div>
                   </div>
                 )}

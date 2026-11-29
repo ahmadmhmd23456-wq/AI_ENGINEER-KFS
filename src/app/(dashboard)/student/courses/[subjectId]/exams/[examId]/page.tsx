@@ -587,14 +587,21 @@ export default function StudentExamPage({
                 <div>
                   <div className="flex items-center gap-2 mb-1 justify-center sm:justify-start">
                     <span
-                      className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1 ${
+                      className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1.5 ${
                         isPassed
                           ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
                           : "bg-amber-500/20 text-amber-400 border-amber-500/30"
                       }`}
                     >
-                      <Trophy className="w-3.5 h-3.5" />
-                      <span>{isPassed ? "ناجح ومجتاز بتفوق 🎉" : "تم التسليم بنجاح"}</span>
+                      <span className={isPassed ? "eng-icon-celebrate text-emerald-300" : "eng-icon-float"}>
+                        <Trophy className="w-3.5 h-3.5" />
+                      </span>
+                      <span>{isPassed ? "ناجح ومجتاز بتفوق" : "تم التسليم بنجاح"}</span>
+                      {isPassed && (
+                        <span className="eng-icon-glow text-emerald-300">
+                          <Sparkles className="w-3.5 h-3.5" />
+                        </span>
+                      )}
                     </span>
                     <span className="text-xs text-slate-400 font-mono font-bold">({percentage}%)</span>
                   </div>
@@ -957,9 +964,11 @@ export default function StudentExamPage({
       {cheatWarning && (
         <div className="bg-red-950 border-b border-red-500/40 px-4 py-2 text-xs text-red-200 flex items-center justify-between animate-pulse">
           <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-red-400 flex-shrink-0" />
+            <span className="eng-icon-glow text-red-400 flex-shrink-0">
+              <ShieldAlert className="w-4 h-4" />
+            </span>
             <span>
-              ⚠️ تنبيه أمني: تم رصد مغادرة نافذة الامتحان (العدد: {tabSwitchCount})! هذه الواقعة مسجلة في تقرير المدرس.
+              تنبيه أمني: تم رصد مغادرة نافذة الامتحان (العدد: {tabSwitchCount})! هذه الواقعة مسجلة في تقرير المدرس.
             </span>
           </div>
           <button

@@ -25,6 +25,15 @@ import {
   Sticker,
   ImagePlus,
   X,
+  Smartphone,
+  Camera,
+  Target,
+  StickyNote,
+  Tag,
+  BellRing,
+  BellOff,
+  PauseCircle,
+  Award,
 } from "lucide-react";
 import { playCyberClick, playCyberHover, playSuccessChime } from "@/lib/sound";
 import { AI_STICKERS, REACTION_EMOJIS, getStickerById } from "@/lib/ai-stickers";
@@ -548,8 +557,11 @@ export default function StudentAiCompanionPage() {
                           <MessageCircle className="w-3.5 h-3.5" />
                           <span>بشمهندس هندكس</span>
                           {msg.channel === "WHATSAPP" && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                              اتبعَت لرقمك 📱
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 inline-flex items-center gap-1">
+                              <span>اتبعَت لرقمك</span>
+                              <span className="eng-icon-float">
+                                <Smartphone className="w-3 h-3" />
+                              </span>
                             </span>
                           )}
                         </div>
@@ -678,18 +690,23 @@ export default function StudentAiCompanionPage() {
             {/* اختصارات سريعة */}
             <div className="px-3 py-2 bg-slate-950/60 border-t border-slate-800/80 flex items-center gap-1.5 overflow-x-auto">
               {[
-                "عامل إيه؟",
-                "احكيلي حاجة تضحك 😂",
-                "عندي محاضرات إيه؟",
-                "مخنوق ومحتاج أفصل",
-              ].map((prompt) => (
+                { text: "عامل إيه؟", icon: null },
+                { text: "احكيلي حاجة تضحك", icon: "smile" },
+                { text: "عندي محاضرات إيه؟", icon: null },
+                { text: "مخنوق ومحتاج أفصل", icon: null },
+              ].map((item) => (
                 <button
-                  key={prompt}
+                  key={item.text}
                   type="button"
-                  onClick={() => handleSendMessage(prompt)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 hover:text-white whitespace-nowrap border border-slate-700 transition-all"
+                  onClick={() => handleSendMessage(item.text)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 hover:text-white whitespace-nowrap border border-slate-700 transition-all inline-flex items-center gap-1"
                 >
-                  {prompt}
+                  <span>{item.text}</span>
+                  {item.icon === "smile" && (
+                    <span className="eng-icon-float text-amber-300">
+                      <Smile className="w-3.5 h-3.5" />
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -713,8 +730,11 @@ export default function StudentAiCompanionPage() {
                       <X className="w-3 h-3" />
                     </button>
                   </div>
-                  <div className="text-[11px] text-cyan-300 font-semibold">
-                    📸 صورة السؤال جاهزة للإرسال — اكتب سؤالك أو ابعتها مباشرة!
+                  <div className="text-[11px] text-cyan-300 font-semibold flex items-center gap-1.5">
+                    <span className="eng-icon-glow text-cyan-400">
+                      <Camera className="w-3.5 h-3.5" />
+                    </span>
+                    <span>صورة السؤال جاهزة للإرسال — اكتب سؤالك أو ابعتها مباشرة!</span>
                   </div>
                 </div>
               </div>
@@ -808,8 +828,11 @@ export default function StudentAiCompanionPage() {
               </h3>
 
               {pendingCount === 0 ? (
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  ✨ مفيش محاضرات متأخرة أو ناقصة حالياً. أول ما تنزل محاضرة جديدة هبعتلك فوراً!
+                <p className="text-xs text-slate-400 leading-relaxed flex items-start gap-2">
+                  <span className="eng-icon-glow text-cyan-400 mt-0.5 flex-shrink-0">
+                    <Sparkles className="w-3.5 h-3.5" />
+                  </span>
+                  <span>مفيش محاضرات متأخرة أو ناقصة حالياً. أول ما تنزل محاضرة جديدة هبعتلك فوراً!</span>
                 </p>
               ) : (
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
@@ -819,7 +842,12 @@ export default function StudentAiCompanionPage() {
                       href={`/student/courses/${item.subjectId}`}
                       className="block p-3 rounded-2xl bg-blue-950/30 border border-blue-800/40 hover:border-blue-500 transition-all text-xs"
                     >
-                      <div className="text-[10px] text-blue-400 font-bold mb-0.5">🆕 محاضرة جديدة</div>
+                      <div className="text-[10px] text-blue-400 font-bold mb-0.5 flex items-center gap-1">
+                        <span className="eng-icon-glow">
+                          <Sparkles className="w-3 h-3" />
+                        </span>
+                        <span>محاضرة جديدة</span>
+                      </div>
                       <div className="font-bold text-white">{item.lessonTitle}</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">{item.subjectName}</div>
                     </Link>
@@ -831,8 +859,11 @@ export default function StudentAiCompanionPage() {
                       href={`/student/courses/${item.subjectId}`}
                       className="block p-3 rounded-2xl bg-amber-950/30 border border-amber-800/40 hover:border-amber-500 transition-all text-xs"
                     >
-                      <div className="text-[10px] text-amber-400 font-bold mb-0.5">
-                        ⏸️ نسيت تكملها (الدقيقة {Math.max(1, Math.floor(item.lastPositionSeconds / 60))})
+                      <div className="text-[10px] text-amber-400 font-bold mb-0.5 flex items-center gap-1">
+                        <span className="eng-icon-float">
+                          <PauseCircle className="w-3 h-3" />
+                        </span>
+                        <span>نسيت تكملها (الدقيقة {Math.max(1, Math.floor(item.lastPositionSeconds / 60))})</span>
                       </div>
                       <div className="font-bold text-white">{item.videoTitle}</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">{item.subjectName}</div>
@@ -872,21 +903,22 @@ export default function StudentAiCompanionPage() {
             <form onSubmit={handleAddSecret} className="space-y-3 text-xs">
               <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { id: "SECRET", label: "🔒 ملاحظة خاصة" },
-                  { id: "GOAL", label: "🎯 هدف" },
-                  { id: "NOTE", label: "📝 تذكرة" },
+                  { id: "SECRET", label: "ملاحظة خاصة", Icon: Lock },
+                  { id: "GOAL", label: "هدف", Icon: Target },
+                  { id: "NOTE", label: "تذكرة", Icon: StickyNote },
                 ].map((cat) => (
                   <button
                     key={cat.id}
                     type="button"
                     onClick={() => setSecretCategory(cat.id as any)}
-                    className={`py-2 rounded-xl font-bold border transition-all text-[11px] ${
+                    className={`py-2 rounded-xl font-bold border transition-all text-[11px] flex items-center justify-center gap-1.5 ${
                       secretCategory === cat.id
                         ? "bg-violet-600 text-white border-violet-500"
                         : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
                     }`}
                   >
-                    {cat.label}
+                    <cat.Icon className="w-3.5 h-3.5" />
+                    <span>{cat.label}</span>
                   </button>
                 ))}
               </div>
@@ -936,14 +968,28 @@ export default function StudentAiCompanionPage() {
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 text-[10px]">
-                        <span className="px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/30 font-bold">
-                          {sec.category === "NICKNAME"
-                            ? "🏷️ الاسم المفضل"
-                            : sec.category === "GOAL"
-                            ? "🎯 هدف"
-                            : sec.category === "NOTE"
-                            ? "📝 تذكرة"
-                            : "🔒 ملاحظة خاصة"}
+                        <span className="px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/30 font-bold inline-flex items-center gap-1">
+                          {sec.category === "NICKNAME" ? (
+                            <>
+                              <Tag className="w-3 h-3" />
+                              <span>الاسم المفضل</span>
+                            </>
+                          ) : sec.category === "GOAL" ? (
+                            <>
+                              <Target className="w-3 h-3" />
+                              <span>هدف</span>
+                            </>
+                          ) : sec.category === "NOTE" ? (
+                            <>
+                              <StickyNote className="w-3 h-3" />
+                              <span>تذكرة</span>
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="w-3 h-3" />
+                              <span>ملاحظة خاصة</span>
+                            </>
+                          )}
                         </span>
                         <span className="text-slate-500 font-mono">
                           {new Date(sec.createdAt).toLocaleDateString("ar-EG")}
@@ -989,13 +1035,25 @@ export default function StudentAiCompanionPage() {
               <button
                 type="button"
                 onClick={handleTogglePhoneReminders}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all inline-flex items-center gap-1.5 ${
                   context?.user?.aiWhatsappReminders
                     ? "bg-emerald-600/20 text-emerald-300 border-emerald-500/40"
                     : "bg-slate-950 text-slate-400 border-slate-800"
                 }`}
               >
-                {context?.user?.aiWhatsappReminders ? "✅ التذكير التلقائي مُفعّل" : "🔕 التذكير التلقائي متوقف"}
+                {context?.user?.aiWhatsappReminders ? (
+                  <>
+                    <span className="eng-icon-wave text-emerald-300">
+                      <BellRing className="w-3.5 h-3.5" />
+                    </span>
+                    <span>التذكير التلقائي مُفعّل</span>
+                  </>
+                ) : (
+                  <>
+                    <BellOff className="w-3.5 h-3.5" />
+                    <span>التذكير التلقائي متوقف</span>
+                  </>
+                )}
               </button>
             </div>
 
@@ -1048,8 +1106,15 @@ export default function StudentAiCompanionPage() {
 
             {pendingCount === 0 ? (
               <div className="p-8 bg-slate-950/60 border border-slate-800 rounded-2xl text-center">
-                <Sparkles className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
-                <p className="text-xs text-slate-300">أنت متابع كل محاضراتك أول بأول! 👏</p>
+                <div className="eng-icon-celebrate text-emerald-400 mx-auto mb-2">
+                  <Sparkles className="w-8 h-8" />
+                </div>
+                <p className="text-xs text-slate-300 inline-flex items-center gap-1.5 justify-center">
+                  <span>أنت متابع كل محاضراتك أول بأول!</span>
+                  <span className="eng-icon-float text-amber-400">
+                    <Award className="w-4 h-4" />
+                  </span>
+                </p>
               </div>
             ) : (
               <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">

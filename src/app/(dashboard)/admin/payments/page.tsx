@@ -504,9 +504,10 @@ export default function AdminPaymentsPage() {
                     {item.subjects.map((sub: any) => (
                       <span
                         key={sub.id}
-                        className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-emerald-300 font-medium"
+                        className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-emerald-300 font-medium inline-flex items-center gap-1"
                       >
-                        ✓ {sub.name}
+                        <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                        <span>{sub.name}</span>
                       </span>
                     ))}
                   </div>
@@ -578,7 +579,10 @@ export default function AdminPaymentsPage() {
                         key={sub.id}
                         className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-blue-300 font-medium flex items-center gap-1"
                       >
-                        <span>📘 {sub.name}</span>
+                        <span className="inline-flex items-center gap-1">
+                          <BookOpen className="w-3 h-3 text-blue-400" />
+                          <span>{sub.name}</span>
+                        </span>
                         <span className="text-[10px] font-mono text-emerald-400">({sub.amount} ج.م)</span>
                       </span>
                     ))}

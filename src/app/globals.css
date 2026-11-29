@@ -305,3 +305,103 @@
   animation-delay: 8s;
 }
 
+/* ========================================================== */
+/* ✨ ANIMATED PROFESSIONAL ICON MICRO-INTERACTIONS           */
+/* ========================================================== */
+@keyframes engIconFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes engIconWave {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  15% {
+    transform: rotate(14deg) scale(1.06);
+  }
+  30% {
+    transform: rotate(-10deg) scale(1.06);
+  }
+  45% {
+    transform: rotate(12deg) scale(1.06);
+  }
+  60% {
+    transform: rotate(-6deg) scale(1.03);
+  }
+  75% {
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes engIconPulseGlow {
+  0%, 100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0px currentColor);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.1);
+    filter: drop-shadow(0 0 6px currentColor);
+    opacity: 1;
+  }
+}
+
+@keyframes engIconTrophyPop {
+  0%, 100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-3px) scale(1.1) rotate(-6deg);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.12) rotate(6deg);
+  }
+  75% {
+    transform: translateY(-1px) scale(1.05) rotate(-3deg);
+  }
+}
+
+.eng-icon-float {
+  animation: engIconFloat 2.6s ease-in-out infinite;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eng-icon-wave {
+  animation: engIconWave 2.8s ease-in-out infinite;
+  transform-origin: 70% 70%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eng-icon-glow {
+  animation: engIconPulseGlow 2.2s ease-in-out infinite;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eng-icon-celebrate {
+  animation: engIconTrophyPop 2.4s ease-in-out infinite;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eng-icon-float,
+  .eng-icon-wave,
+  .eng-icon-glow,
+  .eng-icon-celebrate {
+    animation: none !important;
+  }
+}
+
+
