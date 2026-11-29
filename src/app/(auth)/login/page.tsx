@@ -66,12 +66,76 @@ function LoginForm() {
   // حقول تسجيل الدخول
   const [loginIdentifier, setLoginIdentifier] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  const [rememberCredentials, setRememberCredentials] = useState(true);
   const [twoFactorCode, setTwoFactorCode] = useState("");
   const [is2FaRequired, setIs2FaRequired] = useState(false);
   const [isDeviceChallengeRequired, setIsDeviceChallengeRequired] = useState(false);
   const [deviceChallengeCode, setDeviceChallengeCode] = useState("");
   const [deviceChallengeSent, setDeviceChallengeSent] = useState(false);
   const [isChallengeLoading, setIsChallengeLoading] = useState(false);
+
+  const persistCredentialsForBrowser = async (identifier: string, secret: string) => {
+    if (typeof window === "undefined") return;
+    const cleanId = identifier.trim();
+    if (!rememberCredentials) {
+      localStorage.setItem("eng_remember_login_pref", "0");
+      localStorage.removeItem("eng_saved_login_identifier");
+      return;
+    }
+
+    localStorage.setItem("eng_remember_login_pref", "1");
+    if (cleanId) {
+      localStorage.setItem("eng_saved_login_identifier", cleanId);
+    }
+
+    // إشعار مدير كلمات المرور في المتصفح (Chrome / Edge / Android) لحفظ الرقم وكلمة المرور بأمان
+    if (
+      cleanId &&
+      secret &&
+      "PasswordCredential" in window &&
+      navigator.credentials &&
+      typeof navigator.credentials.store === "function"
+    ) {
+      try {
+        const CredCtor = (window as any).PasswordCredential;
+        const cred = new CredCtor({
+          id: cleanId,
+          name: cleanId,
+          password: secret,
+        });
+        await navigator.credentials.store(cred);
+      } catch {}
+    }
+  };
+
+  useEffect(() => {
+    // استرجاع الرقم/البريد المحفوظ وخيار تذكر البيانات من المتصفح
+    if (typeof window !== "undefined") {
+      const pref = localStorage.getItem("eng_remember_login_pref");
+      const shouldRemember = pref !== "0";
+      setRememberCredentials(shouldRemember);
+      if (shouldRemember) {
+        const savedIdentifier = localStorage.getItem("eng_saved_login_identifier");
+        if (savedIdentifier) {
+          setLoginIdentifier((prev) => prev || savedIdentifier);
+        }
+        if (
+          navigator.credentials &&
+          typeof navigator.credentials.get === "function"
+        ) {
+          navigator.credentials
+            .get({ password: true, mediation: "silent" } as any)
+            .then((cred: any) => {
+              if (cred && cred.type === "password") {
+                if (cred.id) setLoginIdentifier((prev) => prev || cred.id);
+                if (cred.password) setLoginPassword((prev) => prev || cred.password);
+              }
+            })
+            .catch(() => {});
+        }
+      }
+    }
+  }, []);
 
   useEffect(() => {
     // التحقق من معامل المسار لتحديد التبويب
@@ -102,7 +166,8 @@ function LoginForm() {
           if (data.length > 0) setAcademicLevelId(data[0].id);
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        if (err?.name === "AbortError" || controller.signal.aborted) return;
         setErrorMessage((prev) =>
           prev ||
           "تعذر تحميل قائمة الفرق الدراسية بسبب ضعف اتصال الإنترنت. يمكنك المحاولة أو تحديث الصفحة."
@@ -113,7 +178,13 @@ function LoginForm() {
     if (errorParam === "ACCOUNT_LOCKED") {
       window.location.href = "/locked";
     } else if (errorParam) {
-      setErrorMessage("فشل تسجيل الدخول أو تم رفض الجلسة.");
+      if (errorParam === "CredentialsSignin") {
+        setErrorMessage("بيانات تسجيل الدخول غير صحيحة. يرجى التحقق والمحاولة مجدداً.");
+      } else if (errorParam === "SessionRequired") {
+        setErrorMessage("يرجى تسجيل الدخول للمتابعة.");
+      } else {
+        setErrorMessage("فشل تسجيل الدخول أو تم رفض الجلسة.");
+      }
     }
 
     return () => {
@@ -185,6 +256,7 @@ function LoginForm() {
       });
 
       if (loginRes?.ok) {
+        await persistCredentialsForBrowser(phone || email, password);
         window.location.href = "/student/courses";
       } else {
         setMode("LOGIN");
@@ -262,6 +334,7 @@ function LoginForm() {
       }
 
       playSuccessChime();
+      await persistCredentialsForBrowser(loginIdentifier, loginPassword);
 
       // التوجيه الذكي حسب الدور (أدمن أو طالب) وحسب الـ callbackUrl الآمن فقط
       const rawCallbackUrl = searchParams.get("callbackUrl");
@@ -356,6 +429,7 @@ function LoginForm() {
 
       if (loginRes?.ok) {
         playSuccessChime();
+        await persistCredentialsForBrowser(loginIdentifier, loginPassword);
         const rawCallbackUrl = searchParams.get("callbackUrl");
         const currentOrigin = typeof window !== "undefined" ? window.location.origin : undefined;
         window.location.href = sanitizeCallbackUrl(
@@ -692,15 +766,25 @@ function LoginForm() {
 
           {/* 2. نموذج تسجيل الدخول المباشر */}
           {mode === "LOGIN" && (
-            <form onSubmit={handleStudentLogin} className="space-y-4">
+            <form
+              method="post"
+              autoComplete={rememberCredentials ? "on" : "off"}
+              onSubmit={handleStudentLogin}
+              className="space-y-4"
+            >
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                <label
+                  htmlFor="login-username"
+                  className="block text-xs font-medium text-slate-300 mb-1.5"
+                >
                   البريد الإلكتروني (الجيميل) أو رقم الهاتف
                 </label>
                 <input
+                  id="login-username"
+                  name="username"
                   type="text"
                   required
-                  autoComplete="username"
+                  autoComplete={rememberCredentials ? "username" : "off"}
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
                   placeholder="أدخل الجيميل أو رقم الهاتف المسجل"
@@ -711,7 +795,12 @@ function LoginForm() {
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-medium text-slate-300">كلمة المرور الحالية</label>
+                  <label
+                    htmlFor="login-password"
+                    className="block text-xs font-medium text-slate-300"
+                  >
+                    كلمة المرور الحالية
+                  </label>
                   <a
                     href="https://wa.me/201065375309?text=%D8%A7%D9%84%D8%B3%D9%84%D8%A7%D9%85%20%D8%B9%D9%84%D9%8A%D9%83%D9%85%20%D9%85%2F%D8%A3%D8%AD%D9%85%D8%AF%D8%8C%20%D9%86%D8%B3%D9%8A%D8%AA%20%D9%83%D9%84%D9%85%D8%A9%20%D8%A7%D9%84%D9%85%D8%B1%D9%88%D8%B1%20%D9%84%D8%AD%D8%B3%D8%A7%D8%A8%D9%8A%20%D8%B9%D9%84%D9%89%20%D9%85%D9%86%D8%B5%D8%A9%20%D9%87%D9%86%D8%AF%D8%B3%D8%A9"
                     target="_blank"
@@ -722,9 +811,11 @@ function LoginForm() {
                   </a>
                 </div>
                 <input
+                  id="login-password"
+                  name="password"
                   type="password"
                   required
-                  autoComplete="current-password"
+                  autoComplete={rememberCredentials ? "current-password" : "off"}
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   placeholder="••••••••"
@@ -796,6 +887,33 @@ function LoginForm() {
                   </p>
                 </div>
               )}
+
+              {/* خيار حفظ الرقم وكلمة المرور في المتصفح */}
+              <label className="flex items-start gap-2.5 p-3 bg-slate-950/90 border border-slate-800 hover:border-slate-700 rounded-xl cursor-pointer transition-colors select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberCredentials}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setRememberCredentials(checked);
+                    if (typeof window !== "undefined") {
+                      localStorage.setItem("eng_remember_login_pref", checked ? "1" : "0");
+                      if (!checked) {
+                        localStorage.removeItem("eng_saved_login_identifier");
+                      }
+                    }
+                  }}
+                  className="mt-0.5 w-4 h-4 rounded border-slate-600 bg-slate-900 text-blue-600 focus:ring-blue-500 focus:ring-offset-0"
+                />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-slate-200">
+                    حفظ الرقم وكلمة المرور في المتصفح
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    يحتفظ برقمك/بريدك ويفعّل حفظ كلمة المرور في المتصفح لتسجيل الدخول مباشرة دون إعادة الكتابة.
+                  </div>
+                </div>
+              </label>
 
               <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-[11px] text-slate-400 flex items-start gap-2">
                 <Lock className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
