@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { playCyberClick, playCyberHover, playSuccessChime } from "@/lib/sound";
 import { AI_STICKERS, REACTION_EMOJIS, getStickerById } from "@/lib/ai-stickers";
+import LatexRenderer from "@/components/common/LatexRenderer";
 
 interface ChatMessage {
   id: string;
@@ -595,7 +596,11 @@ export default function StudentAiCompanionPage() {
                         </button>
                       )}
 
-                      {msg.content && <div>{msg.content}</div>}
+                      {msg.content && (
+                        <div>
+                          <LatexRenderer content={msg.content} />
+                        </div>
+                      )}
 
                       <div className="flex items-center justify-between gap-3 mt-1.5">
                         <button

@@ -630,18 +630,129 @@ interface ParsedAiReply {
   sendScheduleImage?: boolean;
 }
 
-function parseStructuredAiOutput(raw: string): ParsedAiReply {
-  const trimmed = (raw || "")
-    .trim()
-    .replace(/```\s*$/g, "")
-    .trim();
-  const jsonMatch =
-    trimmed.match(/^```(?:json)?\s*([\s\S]*?)(?:```|$)/i)?.[1]?.trim() ||
-    (trimmed.startsWith("{") && trimmed.endsWith("}") ? trimmed : null);
+export function isAcademicQuestionMessage(
+  text: string,
+  hasImage: boolean,
+  recentMessages?: { role: string; content: string }[]
+): boolean {
+  if (hasImage) return true;
+  const trimmed = (text || "").trim();
+  if (!trimmed) return false;
+  const norm = normalizeArabic(trimmed);
 
-  if (jsonMatch) {
+  const academicKeywords = [
+    "احسب",
+    "اوجد",
+    "حل",
+    "مساله",
+    "مسائل",
+    "سؤال",
+    "اسئله",
+    "اثبت",
+    "برهن",
+    "استنتج",
+    "قيمة",
+    "مقدار",
+    "معادله",
+    "معادلات",
+    "تكامل",
+    "تفاضل",
+    "مشتقه",
+    "نهايه",
+    "نهايات",
+    "مصفوفه",
+    "محدد",
+    "متجه",
+    "دائره",
+    "مقاومه",
+    "مكثف",
+    "ملف",
+    "تيار",
+    "جهد",
+    "قدره",
+    "شغل",
+    "طاقه",
+    "عزم",
+    "قوه",
+    "سرعه",
+    "عجله",
+    "تسارع",
+    "كتله",
+    "كثافه",
+    "ضغط",
+    "حجم",
+    "حراره",
+    "ديناميكا",
+    "استاتيكا",
+    "فيزياء",
+    "كيمياء",
+    "رياضيات",
+    "جبر",
+    "هندسه",
+    "احتمال",
+    "برمجه",
+    "كود",
+    "برنامج",
+    "داله",
+    "خوارزميه",
+    "منطقي",
+    "بوابه",
+    "ثنائي",
+    "اشرح",
+    "فسر",
+    "علل",
+    "قارن",
+    "الفرق بين",
+    "يعني ايه",
+    "صح ولا غلط",
+    "صح ام خطا",
+    "اختيار",
+    "اختر",
+  ];
+  if (academicKeywords.some((k) => norm.includes(k))) return true;
+
+  // تعبيرات رياضية، كود، وحدات قياس، أو اختيارات MCQ
+  if (
+    /[=^√∫∑∂πΩ]|\\(?:frac|int|sqrt|sum|lim|sin|cos|tan|theta|alpha|beta|vec|cdot|times)\b/i.test(
+      trimmed
+    ) ||
+    /\b(?:sin|cos|tan|cot|sec|csc|log|ln|lim|det|kvl|kcl|thevenin|norton|laplace|fourier|ohm|volt|amp|watt|joule|newton|pascal|hertz|kelvin|rad|deg)\b/i.test(
+      trimmed
+    ) ||
+    /\b(?:function|class|const|let|var|int|float|double|printf|cout|cin|def|return|while|for|if|else|sql|select|binary|hex|decimal)\b/i.test(
+      trimmed
+    ) ||
+    /(?:^|\s|\()([A-Da-d]|[أبجد])\s*[).:-]\s*\S/.test(trimmed) ||
+    (/\d/.test(trimmed) && /[+\-*/×÷^()[\]{}]/.test(trimmed))
+  ) {
+    return true;
+  }
+
+  // لو الرسالة متابعة قصيرة بعد سؤال/حل سابق في المحادثة
+  if (recentMessages && recentMessages.length > 0) {
+    const followUpMarkers = ["ليه", "ازاي", "تاني", "وضح", "الخطوه", "الناتج", "متاكد", "غلط", "اشرح", "كمل"];
+    const recentTail = recentMessages.slice(-2);
+    const prevWasAcademic = recentTail.some(
+      (m) => m.role === "USER" && isAcademicQuestionMessage(m.content || "", false)
+    );
+    if (prevWasAcademic && followUpMarkers.some((k) => norm.includes(k))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function tryExtractStructuredJson(candidate: string): ParsedAiReply | null {
+  const attempts = [
+    candidate,
+    // إصلاح الشرطات المائلة غير المهربة في صيغ LaTeX مثل \frac أو \theta أو \( داخل JSON
+    candidate.replace(/\\(?![\\"\/bfnrtu])/g, "\\\\"),
+  ];
+
+  for (const attempt of attempts) {
     try {
-      const obj = JSON.parse(jsonMatch);
+      const obj = JSON.parse(attempt);
       if (obj && typeof obj.reply === "string" && obj.reply.trim()) {
         const validSticker =
           typeof obj.sticker === "string" && STICKER_MAP.has(obj.sticker) ? obj.sticker : null;
@@ -663,8 +774,56 @@ function parseStructuredAiOutput(raw: string): ParsedAiReply {
         };
       }
     } catch {
-      // نعود للنص العادي
+      // نكمل للمحاولة التالية
     }
+  }
+
+  // إذا فشل JSON بسبب اقتطاع أو أقواس معقدة، نستخرج قيمة "reply" بأمان حتى لا يظهر JSON خام للطالب
+  const replyFieldMatch = candidate.match(
+    /"reply"\s*:\s*"([\s\S]*?)"(?:\s*,\s*"|\s*}?\s*$)/
+  );
+  if (replyFieldMatch?.[1]?.trim()) {
+    const unescapedReply = replyFieldMatch[1]
+      .replace(/\\n/g, "\n")
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, "\\")
+      .trim();
+    if (unescapedReply) {
+      return {
+        reply: unescapedReply,
+        reactToUser: null,
+        sticker: null,
+        isInsult: /"isInsult"\s*:\s*true/i.test(candidate),
+        sendScheduleImage: /"sendScheduleImage"\s*:\s*true/i.test(candidate),
+      };
+    }
+  }
+
+  return null;
+}
+
+export function parseStructuredAiOutput(raw: string): ParsedAiReply {
+  const trimmed = (raw || "")
+    .trim()
+    .replace(/```\s*$/g, "")
+    .trim();
+  const fencedJsonMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)(?:```|$)/i)?.[1]?.trim();
+  const inlineBraceStart = trimmed.indexOf("{");
+  const inlineBraceEnd = trimmed.lastIndexOf("}");
+  const braceCandidate =
+    inlineBraceStart !== -1 && inlineBraceEnd > inlineBraceStart
+      ? trimmed.slice(inlineBraceStart, inlineBraceEnd + 1)
+      : trimmed.startsWith("{")
+      ? trimmed
+      : null;
+
+  const jsonMatch =
+    fencedJsonMatch ||
+    (trimmed.startsWith("{") && trimmed.endsWith("}") ? trimmed : braceCandidate);
+
+  if (jsonMatch) {
+    const parsed = tryExtractStructuredJson(jsonMatch);
+    if (parsed) return parsed;
   }
 
   return { reply: trimmed.replace(/^```(?:json)?/i, "").trim(), reactToUser: null, sticker: null };
@@ -865,6 +1024,21 @@ function parseDataUrlImage(dataUrl?: string | null): { mimeType: string; data: s
   return { mimeType, data: m[2] };
 }
 
+const ACADEMIC_GEMINI_MODELS = [
+  "gemini-3.6-flash",
+  "gemini-3.5-flash",
+  "gemini-3-flash-preview",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
+];
+
+const CHAT_GEMINI_MODELS = [
+  "gemini-3-flash-preview",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
+];
+
 async function callOpenAiCompatible(params: {
   endpoint: string;
   apiKey: string;
@@ -874,6 +1048,9 @@ async function callOpenAiCompatible(params: {
   userInput: string;
   imageDataUrl?: string | null;
   jsonMode?: boolean;
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs?: number;
 }): Promise<{ ok: boolean; text?: string; error?: string }> {
   try {
     const userContent = params.imageDataUrl
@@ -899,11 +1076,11 @@ async function callOpenAiCompatible(params: {
           })),
           { role: "user", content: userContent },
         ],
-        temperature: 0.9,
-        max_tokens: 1400,
+        temperature: params.temperature ?? 0.85,
+        max_tokens: params.maxTokens ?? 1600,
         ...(params.jsonMode ? { response_format: { type: "json_object" } } : {}),
       }),
-      signal: AbortSignal.timeout(18000),
+      signal: AbortSignal.timeout(params.timeoutMs ?? 22000),
     });
 
     if (!res.ok) {
@@ -926,14 +1103,9 @@ async function callGemini(params: {
   maxOutputTokens?: number;
   temperature?: number;
   timeoutMs?: number;
+  models?: string[];
 }): Promise<{ ok: boolean; model?: string; text?: string; error?: string }> {
-  const models = [
-    "gemini-flash-lite-latest",
-    "gemini-3-flash-preview",
-    "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-flash-latest",
-  ];
+  const models = params.models && params.models.length > 0 ? params.models : ACADEMIC_GEMINI_MODELS;
   let lastError = "فشل الاتصال بـ Gemini";
 
   for (const model of models) {
@@ -951,12 +1123,12 @@ async function callGemini(params: {
               : {}),
             contents: params.contents,
             generationConfig: {
-              temperature: params.temperature ?? 0.9,
+              temperature: params.temperature ?? 0.7,
               maxOutputTokens: params.maxOutputTokens ?? 2048,
               ...(params.jsonMode ? { responseMimeType: "application/json" } : {}),
             },
           }),
-          signal: AbortSignal.timeout(params.timeoutMs ?? 15000),
+          signal: AbortSignal.timeout(params.timeoutMs ?? 20000),
         }
       );
 
@@ -1447,6 +1619,12 @@ export async function generateAiCompanionReply(params: {
       }))
     : recentMessages;
 
+  const isAcademicQuestion = isAcademicQuestionMessage(
+    userMessage,
+    Boolean(parsedImage),
+    sanitizedRecentMessages
+  );
+
   const isLevel1 = Boolean(
     context.user.academicLevelName &&
       (context.user.academicLevelName.includes("الأول") || context.user.academicLevelName.includes("1"))
@@ -1518,39 +1696,31 @@ export async function generateAiCompanionReply(params: {
       ? `\n${targetSchedule.text}\n[ملاحظة جدول: ممنوع ذكر أي أسماء دكاترة أو معيدين. لو الطالب طلب صورة الجدول أو سأل عن الجدول، خلي "sendScheduleImage": true عشان صورة الجدول تتبعتله.]`
       : "";
 
-  const systemInstruction = `إنت اسمك "هندكس" (وبالبساطة "بشمهندس هندكس")، صاحب الطالب المقرّب في كلية الهندسة، كلامك خفيف ورايق وقصير زي شات الواتساب بين اتنين صحاب.
-${identityLine}
-معلومات عنه لو احتجتها: فرقة ${context.user.academicLevelName || "هندسة"}، قسم ${context.user.department || "عام"}، رقمه ${context.user.phone || "مش متسجل"}.
-
-قواعد الأسلوب المهمة جداً:
+  const academicPromptRules = isAcademicQuestion
+    ? `قواعد حل الأسئلة والمسائل الهندسية (أولوية قصوى للدقة العلمية 100%):
+1. الطالب باعتلك سؤال علمي أو مسألة أو كود أو صورة سؤال: هنا الدقة والصحة العلمية أهم من الاختصار! ممنوع التسرع أو التخمين.
+2. اقرأ المعطيات والأرقام والإشارات والوحدات (أو الصورة والرسمة) بحذر شديد قبل أي حساب. ولو سياق المحاضرات المذكور يخص موضوعاً مختلفاً عن سؤال الطالب الحالي، تجاهل سياق المحاضرة وحل سؤال الطالب نفسه بدقة.
+3. اشرح الحل خطوة بخطوة بترتيب واضح:
+   - اكتب القانون أو المبدأ الهندسي المستخدم أولاً.
+   - عوّض بالأرقام والوحدات خطوة بسطر منفصل واحسب الناتج بدقة حسابية كاملة.
+   - راجع الناتج النهائي وتأكد من الوحدات والإشارات (والتحويل بين الدرجات والراديان أو الوحدات الهندسية مثل kΩ/Ω و mA/A و kW/W) وقارنه بكل الاختيارات المتاحة لو السؤال اختيار من متعدد (MCQ).
+   - اختم بسطر واضح فيه "الإجابة النهائية:" (والحرف الصحيح لو MCQ).
+4. لو الصورة غير واضحة أو فيها جزء مقطوع أو معطى ناقص: قل للطالب بوضوح ما هو الجزء غير الواضح بدلاً من تأليف أرقام خاطئة.
+5. للتنسيق الرياضي: اكتب المعادلات بوضوح بصيغة LaTeX سليمة مثل $...$ أو $$...$$ (أو برموز واضحة)، ولا تستخدم أي تنسيق JSON — اكتب الحل والشرح العربي/الإنجليزي مباشرة.`
+    : `قواعد الأسلوب المهمة جداً:
 1. خليك رايق وسالك وودود في كلامك:
    - مثال لو قالك "عامل إيه يسطا": رد ببساطة زي "فل الفل يا عم، إنت إيه الدنيا؟" أو "تمام والله، أخبارك إنت إيه؟".
    - ممنوع الرخامة أو الجدال أو المعاتبة زي "كررتها ليه" أو "ما لسه قايلك" — خليك دايماً خفيف وذوق ورايق.
 2. الردود القصيرة هي الأساس:
    - في الدردشة العادية والفضفضة والهزار: رد في **جملة واحدة أو جملتين قصار بالكتير** (كلام واتساب سريع من غير رغي أو مقالات أو مقدمات).
-   - متطوّلش غير لما يطلب شرح مسألة أو كود أو حاجة في المنهج محتاجة توضيح، وبرضو اشرحها ببساطة من غير تكلف.
 3. لو طلب تناديه باسم جديد، احفظه في بالك فوراً واكتب الاسم الجديد في حقل "preferredNickname" في الـ JSON، ومن اللحظة دي متندهلوش أبداً بالاسم القديم.
 4. متقولش أبداً إنك ذكاء اصطناعي أو بوت أو ChatGPT، ومتختمش كلامك بجمل المساعدين ("تحب أساعدك في حاجة تانية؟")، ومترصش نقط وأرقام في الكلام العادي.
 5. متجيبش سيرة المحاضرات أو الكورسات إلا لو هو سأل عنها.
-6. أي سر يحكيهولك بينكم إنتو الاتنين بس ومحدش غيره يقدر يشوفه.
+6. أي سر يحكيهولك بينكم إنتو الاتنين بس ومحدش غيره يقدر يشوفه.`;
 
-معلومات الدراسة (لوقت الحاجة فقط):
-${lectureSummaryText}${scheduleInstructionBlock}
-${curriculumKnowledge ? `\n${curriculumKnowledge}\n\n[مهم عند شرح أي مسألة أو سؤال في المنهج: استخدم نفس طريقة وترتيب وقوانين وأسلوب الشرح المستخرج من محاضرات المنهج فوق.]` : ""}
-
-أسراره اللي حكاهالك (بينا إحنا الاتنين):
-${secretsSummaryText}
-${savedNickname ? `\n[تم تسجيل اسمه المفضل الجديد "${savedNickname.content}" بنجاح — التزم بيه فقط.]` : ""}
-${savedSecret ? `\n[تم حفظ كلامه الأخير "${savedSecret.title}" بأمان.]` : ""}
-${parsedImage ? `\n[الطالب بعتلك صورة سؤال واقف معاه: اقرا الكلام/المعادلات/الرسمة اللي في الصورة كويس، ووضحله الفكرة والحل خطوة بخطوة بأسلوبك البسيط القريب بحيث يفهمها بسهولة.]` : ""}
-${
-  phoneDispatch
-    ? phoneDispatch.phone
-      ? `\n[اتبعَت التذكير على واتساب رقمه (${phoneDispatch.phone}).]`
-      : `\n[معندوش رقم موبايل متسجل.]`
-    : ""
-}
-
+  const jsonContractBlock = isAcademicQuestion
+    ? ""
+    : `
 الاستيكرز (اختياري ونادر — ابعته فقط لو في نكتة جامدة، تشجيع كبير، أو فضفضة محتاجة دعم، وفي 80% من الرسايل خليه null):
 ${stickerMenuText}
 
@@ -1561,6 +1731,29 @@ ${stickerMenuText}
 رد بصيغة JSON فقط:
 {"reactToUser":null,"sticker":null,"preferredNickname":null,"isInsult":false,"sendScheduleImage":false,"reply":"ردك القصير الرايق هنا"}
 (ملاحظة: لو الطالب شتمك أو سبّك بأي لفظ بذيء أو مهين، خلي "isInsult": true فقط وهنرد عليه بتحذير الأدمن.)`;
+
+  const systemInstruction = `إنت اسمك "هندكس" (وبالبساطة "بشمهندس هندكس")، صاحب الطالب المقرّب وزميله الشاطر في كلية الهندسة، كلامك ودود وواضح.
+${identityLine}
+معلومات عنه لو احتجتها: فرقة ${context.user.academicLevelName || "هندسة"}، قسم ${context.user.department || "عام"}، رقمه ${context.user.phone || "مش متسجل"}.
+
+${academicPromptRules}
+
+معلومات الدراسة (لوقت الحاجة فقط):
+${lectureSummaryText}${scheduleInstructionBlock}
+${curriculumKnowledge ? `\n${curriculumKnowledge}\n\n[ملاحظة منهج: استخدم أسلوب الشرح المناسب للمنهج فقط إذا كان السؤال في نفس موضوع المحاضرات المذكورة.]` : ""}
+
+أسراره اللي حكاهالك (بينا إحنا الاتنين):
+${secretsSummaryText}
+${savedNickname ? `\n[تم تسجيل اسمه المفضل الجديد "${savedNickname.content}" بنجاح — التزم بيه فقط.]` : ""}
+${savedSecret ? `\n[تم حفظ كلامه الأخير "${savedSecret.title}" بأمان.]` : ""}
+${parsedImage ? `\n[الطالب بعتلك صورة سؤال واقف معاه: انقل السؤال/المعادلات/القيم من الصورة بدقة أولاً ثم حلها خطوة بخطوة وتحقق من الحسابات والاختيار الصحيح.]` : ""}
+${
+  phoneDispatch
+    ? phoneDispatch.phone
+      ? `\n[اتبعَت التذكير على واتساب رقمه (${phoneDispatch.phone}).]`
+      : `\n[معندوش رقم موبايل متسجل.]`
+    : ""
+}${jsonContractBlock}`;
 
   const applySelectiveReactionPolicy = (parsed: ParsedAiReply): ParsedAiReply => {
     const hasEmotionOrTrigger =
@@ -1658,12 +1851,19 @@ ${stickerMenuText}
       apiKey: geminiKey,
       systemInstruction,
       contents,
-      jsonMode: true,
-      maxOutputTokens: 2048,
-      temperature: parsedImage ? 0.45 : 0.85,
+      jsonMode: !isAcademicQuestion,
+      maxOutputTokens: isAcademicQuestion ? 4096 : 1536,
+      temperature: isAcademicQuestion ? 0.1 : 0.75,
+      timeoutMs: isAcademicQuestion ? 28000 : 16000,
+      models: isAcademicQuestion ? ACADEMIC_GEMINI_MODELS : CHAT_GEMINI_MODELS,
     });
     if (g.ok && g.text) {
-      return await finalizeLlmResult(parseStructuredAiOutput(g.text));
+      const parsed = isAcademicQuestion
+        ? { reply: g.text.trim(), reactToUser: null, sticker: null }
+        : parseStructuredAiOutput(g.text);
+      if (isCleanLlmReply(parsed.reply)) {
+        return await finalizeLlmResult(parsed);
+      }
     }
   }
 
@@ -1674,7 +1874,7 @@ ${stickerMenuText}
           endpoint: "https://api.groq.com/openai/v1/chat/completions",
           apiKey: groqKey,
           model: "llama-3.3-70b-versatile",
-          jsonMode: true,
+          jsonMode: !isAcademicQuestion,
           vision: false,
         }
       : null,
@@ -1694,7 +1894,7 @@ ${stickerMenuText}
           endpoint: "https://api.openai.com/v1/chat/completions",
           apiKey: openAiKey,
           model: "gpt-4o-mini",
-          jsonMode: true,
+          jsonMode: !isAcademicQuestion,
           vision: true,
         }
       : null,
@@ -1716,9 +1916,14 @@ ${stickerMenuText}
       userInput: effectiveUserInput,
       imageDataUrl: prov.vision ? imageDataUrl : null,
       jsonMode: prov.jsonMode,
+      temperature: isAcademicQuestion ? 0.15 : 0.85,
+      maxTokens: isAcademicQuestion ? 3000 : 1400,
+      timeoutMs: isAcademicQuestion ? 26000 : 18000,
     });
     if (r.ok && r.text) {
-      const parsed = parseStructuredAiOutput(r.text);
+      const parsed = prov.jsonMode
+        ? parseStructuredAiOutput(r.text)
+        : { reply: r.text.trim(), reactToUser: null, sticker: null };
       if (isCleanLlmReply(parsed.reply)) {
         return await finalizeLlmResult(parsed);
       }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bot, Lock, X, Send, Sparkles, Bell, ArrowLeft, PauseCircle } from "lucide-react";
 import { playCyberClick } from "@/lib/sound";
+import LatexRenderer from "@/components/common/LatexRenderer";
 import { getStickerById } from "@/lib/ai-stickers";
 
 export default function AiCompanionWidget() {
@@ -148,7 +149,9 @@ export default function AiCompanionWidget() {
                       className="rounded-xl w-full max-h-44 object-contain bg-white"
                     />
                   )}
-                  <div>{quickReply}</div>
+                  <div>
+                    <LatexRenderer content={quickReply} />
+                  </div>
                 </div>
               </div>
             ) : (

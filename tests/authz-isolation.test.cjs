@@ -999,3 +999,39 @@ test("Admin student detail API enforces Admin auth and returns department, lesso
   assert.equal(detail.enrolledSubjects[0].exams.length, 1);
   assert.equal(detail.enrolledSubjects[0].exams[0].id, "exam_owned");
 });
+
+test("AI Companion academic solver mode detects engineering questions and safely parses LaTeX JSON", () => {
+  const aiCompanion = require("@/lib/ai-companion");
+
+  assert.equal(aiCompanion.isAcademicQuestionMessage("عامل إيه يا هندكس", false), false);
+  assert.equal(aiCompanion.isAcademicQuestionMessage("صباح الفل", false), false);
+  assert.equal(aiCompanion.isAcademicQuestionMessage("", true), true);
+  assert.equal(
+    aiCompanion.isAcademicQuestionMessage("احسب قيمة التيار في مقاومة 3 أوم على التوازي مع 6 أوم", false),
+    true
+  );
+  assert.equal(
+    aiCompanion.isAcademicQuestionMessage("Solve y'' - 5y' + 6y = 0, A) e^(2x) B) 2e^(3x)", false),
+    true
+  );
+  assert.equal(
+    aiCompanion.isAcademicQuestionMessage("ليه اختارنا C مش B؟", false, [
+      { role: "USER", content: "احسب تكامل sin(x) cos^2(x) dx" },
+      { role: "ASSISTANT", content: "الإجابة النهائية: 1/3" },
+    ]),
+    true
+  );
+
+  // Unescaped LaTeX inside JSON must not leak raw JSON to student
+  const latexJson =
+    '{"reactToUser":null,"sticker":null,"preferredNickname":null,"isInsult":false,"sendScheduleImage":false,"reply":"الحل النهائي: $\\\\int_0^{\\\\pi/2} \\sin(x)\\\\cos^2(x) dx = \\frac{1}{3}$"}';
+  const parsedLatex = aiCompanion.parseStructuredAiOutput(latexJson);
+  assert.equal(parsedLatex.reply.startsWith("{"), false);
+  assert.match(parsedLatex.reply, /الحل النهائي:/);
+
+  // Truncated JSON recovery
+  const truncatedJson =
+    '{"reactToUser":null,"sticker":null,"reply":"أول خطوة نحسب R_eq = 2 ohm\\nوبعدين I = 4 A","isInsult":false';
+  const parsedTruncated = aiCompanion.parseStructuredAiOutput(truncatedJson);
+  assert.equal(parsedTruncated.reply.includes("R_eq = 2 ohm"), true);
+});
