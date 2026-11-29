@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useTransition } from "react";
+import Link from "next/link";
 import {
   Search,
   Users,
@@ -421,7 +422,12 @@ export default function AdminSearchPage() {
                   {/* رأس البطاقة */}
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <h3 className="text-sm font-bold text-white">{student.name}</h3>
+                      <Link
+                        href={`/admin/students/${student.id}`}
+                        className="text-sm font-bold text-white hover:text-blue-400 transition-colors inline-block"
+                      >
+                        {student.name}
+                      </Link>
                       <div className="text-[11px] text-slate-400 font-mono truncate max-w-[200px]">
                         {student.email}
                       </div>
@@ -516,6 +522,14 @@ export default function AdminSearchPage() {
 
                 {/* أزرار الإجراءات السريعة في أسفل البطاقة */}
                 <div className="grid grid-cols-2 gap-2 pt-4 mt-3 border-t border-slate-800/80">
+                  <Link
+                    href={`/admin/students/${student.id}`}
+                    className="col-span-2 py-2 px-3 rounded-xl bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 font-bold text-xs flex items-center justify-center gap-1.5 transition-all"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>ملف الطالب الكامل (المواد والحصص والامتحانات)</span>
+                  </Link>
+
                   <button
                     onClick={() => setSelectedStudentForSubjects(student)}
                     className="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-blue-600/20 transition-all"
@@ -580,8 +594,13 @@ export default function AdminSearchPage() {
                 return (
                   <tr key={student.id} className="hover:bg-slate-800/30">
                     <td className="py-3 px-4 font-bold text-white">
-                      {student.name}
-                      <span className="block text-[10px] text-slate-400 font-mono truncate max-w-xs">
+                      <Link
+                        href={`/admin/students/${student.id}`}
+                        className="hover:text-blue-400 transition-colors"
+                      >
+                        {student.name}
+                      </Link>
+                      <span className="block text-[10px] text-slate-400 font-mono truncate max-w-xs font-normal">
                         {student.email}
                       </span>
                     </td>

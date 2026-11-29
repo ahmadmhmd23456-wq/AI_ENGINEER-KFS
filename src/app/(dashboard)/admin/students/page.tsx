@@ -465,8 +465,15 @@ export default function AdminStudentsPage() {
                 return (
                   <tr key={student.id} className="hover:bg-slate-800/30 transition-colors">
                     <td className="py-3 px-4 font-bold text-white">
-                      {student.name}
-                      <span className="block text-[10px] text-slate-400 font-mono truncate max-w-xs">
+                      <Link
+                        href={`/admin/students/${student.id}`}
+                        className="hover:text-blue-400 transition-colors inline-flex items-center gap-1.5"
+                        title="فتح ملف الطالب التفصيلي والمواد والمشاهدات والامتحانات"
+                      >
+                        <span>{student.name}</span>
+                        <ExternalLink className="w-3 h-3 text-slate-500" />
+                      </Link>
+                      <span className="block text-[10px] text-slate-400 font-mono truncate max-w-xs font-normal">
                         {student.email}
                       </span>
                     </td>
@@ -546,6 +553,15 @@ export default function AdminStudentsPage() {
                     {/* الإجراءات */}
                     <td className="py-3 px-4 text-left">
                       <div className="flex items-center justify-end gap-1.5">
+                        {/* فتح ملف الطالب الشامل */}
+                        <Link
+                          href={`/admin/students/${student.id}`}
+                          className="p-1.5 bg-indigo-950/80 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-800/50 rounded-lg transition-all"
+                          title="ملف الطالب الكامل (المواد والحصص والامتحانات)"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </Link>
+
                         {/* زر فتح المواد */}
                         <button
                           onClick={() => openStudentSubjectsModal(student)}

@@ -351,7 +351,21 @@ const deviceSessions = [
 
 const prismaMock = {
   user: {
-    findUnique: async ({ where }) => users[where.id] || null,
+    findUnique: async ({ where, select }) => {
+      const u = users[where.id];
+      if (!u) return null;
+      if (!select) return u;
+      return {
+        ...u,
+        devices: select.devices ? deviceSessions.filter((d) => d.userId === u.id) : undefined,
+        purchases: select.purchases
+          ? purchases
+              .filter((p) => p.userId === u.id)
+              .map((p) => ({ ...p, subject: subjects[p.subjectId] }))
+          : undefined,
+        auditLogs: select.auditLogs ? recordedAudits.filter((a) => a.userId === u.id) : undefined,
+      };
+    },
     findFirst: async ({ where }) => {
       if (!where) return null;
       if (where.id) return users[where.id] || null;
@@ -419,7 +433,14 @@ const prismaMock = {
       const found = subjects[args.where.id];
       return found ? applyPrismaSelect(found, args.select) : null;
     },
-    findMany: async () => Object.values(subjects),
+    findMany: async (args) => {
+      const ids = args?.where?.id?.in;
+      const list = Object.values(subjects).filter((s) => !ids || ids.includes(s.id));
+      return list.map((s) => ({
+        ...s,
+        exams: Object.values(exams).filter((e) => e.subjectId === s.id),
+      }));
+    },
   },
   purchase: {
     findUnique: async ({ where }) =>
@@ -439,7 +460,22 @@ const prismaMock = {
   },
   video: { findUnique: async ({ where }) => videos[where.id] || null },
   file: { findUnique: async ({ where }) => files[where.id] || null },
-  videoProgress: { findUnique: async () => null, findMany: async () => [], upsert: async () => ({}) },
+  videoProgress: {
+    findUnique: async () => null,
+    findMany: async ({ where } = {}) =>
+      where?.userId === "student_sub"
+        ? [
+            {
+              videoId: "vid_owned",
+              lastPositionSeconds: 600,
+              maxPositionSeconds: 600,
+              isCompleted: true,
+              updatedAt: new Date(),
+            },
+          ]
+        : [],
+    upsert: async () => ({}),
+  },
   exam: {
     findUnique: async ({ where }) => {
       const ex = exams[where.id];
@@ -540,6 +576,7 @@ const onboardingRoute = require(path.join(ROOT, "src/app/api/auth/onboarding/rou
 const captureBanRoute = require(path.join(ROOT, "src/app/api/security/capture-ban/route.ts"));
 const adminLockedRoute = require(path.join(ROOT, "src/app/api/admin/locked-accounts/route.ts"));
 const adminStudentsRoute = require(path.join(ROOT, "src/app/api/admin/students/route.ts"));
+const adminStudentDetailRoute = require(path.join(ROOT, "src/app/api/admin/students/[studentId]/route.ts"));
 const rateLimiterLib = require(path.join(ROOT, "src/lib/rate-limiter.ts"));
 const videoHelperLib = require(path.join(ROOT, "src/lib/video-helper.ts"));
 const whatsappLib = require(path.join(ROOT, "src/lib/whatsapp.ts"));
@@ -925,4 +962,40 @@ test("Admin unlock clears LOCKED status, pending unapproved devices, and login r
     deviceSessions.some((d) => d.userId === "student_locked" && d.isApproved === false),
     false
   );
+});
+
+test("Admin student detail API enforces Admin auth and returns department, lessons watch status, and exams", async () => {
+  // 1. Regular student cannot read student detail profile
+  mockSession = { user: { id: "student_sub", role: "STUDENT", status: "ACTIVE" } };
+  const forbiddenRes = await adminStudentDetailRoute.GET(
+    makeReq("/api/admin/students/student_sub"),
+    { params: Promise.resolve({ studentId: "student_sub" }) }
+  );
+  assert.equal(forbiddenRes.status, 403);
+
+  // 2. Admin retrieves complete profile with department, enrolled subject watch progress, and exams
+  mockSession = {
+    user: {
+      id: "admin_real",
+      email: "ahmadmhmd23456@gmail.com",
+      role: "ADMIN",
+      status: "ACTIVE",
+    },
+  };
+  const okRes = await adminStudentDetailRoute.GET(
+    makeReq("/api/admin/students/student_sub"),
+    { params: Promise.resolve({ studentId: "student_sub" }) }
+  );
+  assert.equal(okRes.status, 200);
+  assert.match(okRes.headers.get("cache-control") || "", /private, no-store/);
+
+  const detail = await okRes.json();
+  assert.equal(detail.student.department, "ARCHITECTURE");
+  assert.equal(detail.student.passwordHash, undefined);
+  assert.equal(detail.enrolledSubjects.length, 1);
+  assert.equal(detail.enrolledSubjects[0].id, "subj_owned");
+  assert.equal(detail.enrolledSubjects[0].summary.completedVideos, 1);
+  assert.equal(detail.enrolledSubjects[0].lessons[0].videos[0].status, "COMPLETED");
+  assert.equal(detail.enrolledSubjects[0].exams.length, 1);
+  assert.equal(detail.enrolledSubjects[0].exams[0].id, "exam_owned");
 });
