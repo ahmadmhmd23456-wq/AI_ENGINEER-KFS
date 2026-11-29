@@ -1065,7 +1065,7 @@ export default function StudentAiCompanionPage() {
               type="button"
               onClick={handleSendPhoneReminder}
               disabled={sendingPhone}
-              className="w-full py-3 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition-all"
+              className="w-full py-3 bg-[#30D158] hover:bg-[#38DC61] text-[#051a0b] rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
             >
               <MessageCircle className="w-4 h-4" />
               <span>{sendingPhone ? "جاري الإرسال..." : "إرسال ملخص وتذكير لرقمي الآن"}</span>

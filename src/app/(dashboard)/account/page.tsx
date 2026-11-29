@@ -94,56 +94,56 @@ export default function AccountPage() {
     : "غير محدد";
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 py-6 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#0b0c10] text-[#f5f5f7] py-6 px-4 sm:px-6">
     <div className="space-y-6 max-w-4xl mx-auto" dir="rtl">
       {/* الترويسة */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <User className="w-6 h-6 text-blue-400" />
+          <h1 className="text-2xl font-bold text-[#f5f5f7] flex items-center gap-2">
+            <User className="w-6 h-6 text-[#0A84FF]" />
             <span>إعدادات الحساب والأمان</span>
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-[#8e8e93] mt-1">
             إدارة بياناتك الشخصية، عرض القسم والفرقة، وتغيير كلمة المرور.
           </p>
         </div>
 
         <Link
           href="/student/courses"
-          className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 self-start sm:self-auto transition-all"
+          className="px-4 py-2 rounded-xl bg-[#242731] hover:bg-[#2e323f] border border-white/[0.08] text-xs font-semibold text-[#e5e5ea] flex items-center gap-1.5 self-start sm:self-auto transition-all"
         >
-          <ArrowRight className="w-4 h-4 text-blue-400" />
+          <ArrowRight className="w-4 h-4 text-[#409CFF]" />
           <span>العودة للمواد الدراسية</span>
         </Link>
       </div>
 
       {/* بيانات الحساب والقسم الهندسي */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 space-y-4">
-        <h2 className="text-sm font-bold text-white flex items-center gap-2">
-          <Shield className="w-4 h-4 text-emerald-400" />
+      <div className="bg-[#15171e] border border-white/[0.08] rounded-3xl p-6 space-y-4">
+        <h2 className="text-sm font-bold text-[#f5f5f7] flex items-center gap-2">
+          <Shield className="w-4 h-4 text-[#30D158]" />
           <span>المعلومات الشخصية والأكاديمية الموثقة</span>
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-          <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-1">
-            <span className="text-slate-500 font-mono">الاسم:</span>
-            <div className="text-white font-bold">{user?.name || "غير محدد"}</div>
+          <div className="p-3 bg-[#101218] border border-white/[0.07] rounded-xl space-y-1">
+            <span className="text-[#8e8e93] font-mono">الاسم:</span>
+            <div className="text-[#f5f5f7] font-bold">{user?.name || "غير محدد"}</div>
           </div>
 
-          <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-1">
-            <span className="text-slate-500 font-mono">البريد الإلكتروني (الجيميل):</span>
-            <div className="text-white font-mono">{user?.email || "غير محدد"}</div>
+          <div className="p-3 bg-[#101218] border border-white/[0.07] rounded-xl space-y-1">
+            <span className="text-[#8e8e93] font-mono">البريد الإلكتروني (الجيميل):</span>
+            <div className="text-[#f5f5f7] font-mono">{user?.email || "غير محدد"}</div>
           </div>
 
-          <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-1">
-            <span className="text-slate-500 font-mono">رقم الهاتف:</span>
-            <div className="text-white font-mono">{user?.phone || "غير محدد"}</div>
+          <div className="p-3 bg-[#101218] border border-white/[0.07] rounded-xl space-y-1">
+            <span className="text-[#8e8e93] font-mono">رقم الهاتف:</span>
+            <div className="text-[#f5f5f7] font-mono">{user?.phone || "غير محدد"}</div>
           </div>
 
-          <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-1">
-            <span className="text-slate-500 font-mono">الفرقة الدراسية:</span>
-            <div className="text-white font-bold flex items-center gap-1.5">
-              <GraduationCap className="w-4 h-4 text-blue-400" />
+          <div className="p-3 bg-[#101218] border border-white/[0.07] rounded-xl space-y-1">
+            <span className="text-[#8e8e93] font-mono">الفرقة الدراسية:</span>
+            <div className="text-[#f5f5f7] font-bold flex items-center gap-1.5">
+              <GraduationCap className="w-4 h-4 text-[#409CFF]" />
               <span>{user?.academicLevel?.name || "غير محدد"}</span>
             </div>
           </div>

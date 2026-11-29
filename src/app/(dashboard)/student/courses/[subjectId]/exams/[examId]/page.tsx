@@ -666,33 +666,33 @@ export default function StudentExamPage({
               <span className="text-xs font-bold text-slate-300">مراجعة الأسئلة والإجابات النموذجية:</span>
             </div>
 
-            <div className="flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800 self-start sm:self-auto">
+            <div className="flex items-center gap-1 bg-[#101218] p-1 rounded-xl border border-white/[0.08] self-start sm:self-auto">
               <button
                 onClick={() => setReviewFilter("ALL")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                   reviewFilter === "ALL"
-                    ? "bg-blue-600 text-white shadow-md shadow-blue-600/30"
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-[#262934] text-[#f5f5f7] border border-white/[0.08]"
+                    : "text-[#8e8e93] hover:text-[#f5f5f7]"
                 }`}
               >
                 جميع الأسئلة ({reviewQuestions.length})
               </button>
               <button
                 onClick={() => setReviewFilter("WRONG")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                   reviewFilter === "WRONG"
-                    ? "bg-red-600 text-white shadow-md shadow-red-600/30"
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-[#FF453A] text-white"
+                    : "text-[#8e8e93] hover:text-[#f5f5f7]"
                 }`}
               >
                 الخاطئة فقط ({wrongCount + unansweredCount})
               </button>
               <button
                 onClick={() => setReviewFilter("CORRECT")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                   reviewFilter === "CORRECT"
-                    ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/30"
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-[#30D158] text-[#051a0b]"
+                    : "text-[#8e8e93] hover:text-[#f5f5f7]"
                 }`}
               >
                 الصحيحة فقط ({correctCount})
@@ -824,7 +824,7 @@ export default function StudentExamPage({
           <div className="pt-4 pb-8 flex items-center justify-center">
             <button
               onClick={() => router.push(`/student/courses/${subjectId}`)}
-              className="py-3 px-8 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl font-bold text-xs flex items-center gap-2 transition-all shadow-xl shadow-blue-600/30 hover:scale-105 active:scale-95"
+              className="py-3 px-8 bg-[#0A84FF] hover:bg-[#2E96FF] text-white rounded-xl font-semibold text-xs flex items-center gap-2 transition-all active:scale-[0.98]"
             >
               <span>العودة لصفحة المحاضرات والمادة</span>
               <ArrowRight className="w-4 h-4" />
@@ -851,7 +851,7 @@ export default function StudentExamPage({
       onCopy={(e) => e.preventDefault()}
       onCut={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
-      className="min-h-screen bg-[#070b14] text-white flex flex-col justify-between select-none no-select relative"
+      className="min-h-screen bg-[#0b0c10] text-[#f5f5f7] flex flex-col justify-between select-none no-select relative"
       dir="rtl"
     >
       {/* حجب الطباعة والحفظ بصيغة PDF أثناء الامتحان */}

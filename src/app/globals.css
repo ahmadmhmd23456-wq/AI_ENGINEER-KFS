@@ -23,19 +23,19 @@
     @apply bg-[#15171e] border border-white/[0.08] rounded-2xl;
   }
   .apple-surface-subtle {
-    @apply bg-[#101218] border border-white/[0.07] rounded-xl;
+    @apply bg-[#1c1e26] border border-white/[0.08] rounded-xl;
   }
   .apple-glass {
     @apply bg-[#111318]/85 backdrop-blur-xl border-white/[0.08];
   }
   .apple-input {
-    @apply bg-[#101218] border border-white/[0.1] rounded-xl text-[#f5f5f7] placeholder:text-zinc-500 focus:outline-none focus:border-[#0A84FF] transition-colors;
+    @apply bg-[#101218] border border-white/[0.1] rounded-xl text-[#f5f5f7] placeholder:text-[#8e8e93] focus:outline-none focus:border-[#0A84FF] transition-colors;
   }
   .apple-btn-primary {
     @apply bg-[#0A84FF] hover:bg-[#2E96FF] text-white font-semibold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50;
   }
   .apple-btn-secondary {
-    @apply bg-[#1d2028] hover:bg-[#272b36] text-zinc-100 border border-white/[0.08] font-semibold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50;
+    @apply bg-[#242731] hover:bg-[#2e323f] text-[#e5e5ea] border border-white/[0.08] font-semibold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50;
   }
   .apple-btn-tinted {
     @apply bg-[#0A84FF]/15 hover:bg-[#0A84FF]/25 text-[#409CFF] border border-[#0A84FF]/25 font-semibold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50;
@@ -211,7 +211,7 @@
 .delay-400 { animation-delay: 400ms; }
 .delay-500 { animation-delay: 500ms; }
 
-/* Apple HIG Clean Card Styles */
+/* Apple HIG Clean Dark Card Styles */
 .eng-cyber-card {
   position: relative;
   background: #15171e;

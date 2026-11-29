@@ -48,14 +48,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (authStatus === "authenticated" && !isAdmin) {
     return (
-      <div className="min-h-screen bg-[#070b14] flex items-center justify-center p-4 text-center" dir="rtl">
-        <div className="bg-slate-900 border border-red-500/30 p-8 rounded-3xl max-w-md shadow-2xl">
-          <ShieldAlert className="w-12 h-12 text-red-500 mx-auto mb-3" />
-          <h2 className="text-lg font-bold text-white mb-2">منطقة إدارية محظورة</h2>
-          <p className="text-xs text-slate-400 mb-5">هذه اللوحة مخصصة لإدارة المنصة فقط. ليس لديك صلاحيات المسؤول.</p>
+      <div className="min-h-screen bg-[#0b0c10] flex items-center justify-center p-4 text-center" dir="rtl">
+        <div className="bg-[#15171e] border border-white/[0.08] p-8 rounded-3xl max-w-md shadow-2xl">
+          <ShieldAlert className="w-12 h-12 text-[#FF453A] mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-[#f5f5f7] mb-2">منطقة إدارية محظورة</h2>
+          <p className="text-xs text-[#8e8e93] mb-5">هذه اللوحة مخصصة لإدارة المنصة فقط. ليس لديك صلاحيات المسؤول.</p>
           <button
             onClick={() => router.push("/student/courses")}
-            className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-blue-600/25"
+            className="px-5 py-2.5 bg-[#0A84FF] hover:bg-[#2E96FF] text-white rounded-xl text-xs font-semibold transition-all"
           >
             الرجوع إلى حسابي
           </button>
@@ -93,7 +93,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </div>
             <div>
               <div className="font-bold text-sm text-[#f5f5f7]">أكاديمية هندسة</div>
-              <div className="text-[11px] text-zinc-400 font-medium">لوحة المدرس</div>
+              <div className="text-[11px] text-[#8e8e93] font-medium">لوحة المدرس</div>
             </div>
           </Link>
 
@@ -108,8 +108,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   href={item.href}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                     isActive
-                      ? "bg-[#0A84FF] text-white"
-                      : "text-zinc-400 hover:text-[#f5f5f7] hover:bg-white/[0.04]"
+                      ? "bg-[#262934] text-[#f5f5f7] border border-white/[0.08]"
+                      : "text-[#8e8e93] hover:text-[#f5f5f7] hover:bg-white/[0.04]"
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -133,7 +133,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <div className="text-xs font-bold text-[#f5f5f7] truncate">
               {session?.user?.name || "م/ أحمد محمد رضا"}
             </div>
-            <div className="text-[11px] text-zinc-400 truncate font-mono">
+            <div className="text-[11px] text-[#8e8e93] truncate font-mono">
               {session?.user?.email || "ahmadmhmd23456@gmail.com"}
             </div>
           </div>
@@ -153,7 +153,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="flex items-center gap-2.5">
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2 rounded-xl bg-[#1d2028] border border-white/[0.08] text-zinc-300"
+            className="p-2 rounded-xl bg-[#1d2028] border border-white/[0.08] text-[#d1d1d6]"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -183,7 +183,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 href={item.href}
                 onClick={() => setMobileMenuOpen(false)}
                 className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold ${
-                  isActive ? "bg-[#0A84FF] text-white" : "text-zinc-300 hover:bg-white/[0.04]"
+                  isActive ? "bg-[#262934] text-[#f5f5f7]" : "text-[#8e8e93] hover:bg-white/[0.04]"
                 }`}
               >
                 <div className="flex items-center gap-2.5">

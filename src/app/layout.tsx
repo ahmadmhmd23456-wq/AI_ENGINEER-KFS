@@ -39,7 +39,7 @@ export default async function RootLayout({
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b0c10] p-4 text-center text-white">
             <div className="max-w-md rounded-2xl border border-white/[0.1] bg-[#15171e] p-6 shadow-2xl space-y-3">
               <h2 className="text-lg font-bold text-[#f5f5f7]">يلزم تفعيل JavaScript لتشغيل المنصة</h2>
-              <p className="text-sm leading-relaxed text-zinc-400">
+              <p className="text-sm leading-relaxed text-[#a1a1aa]">
                 متصفحك يعطل تشغيل JavaScript حالياً أو فشل الاتصال بالإنترنت قبل اكتمال التحميل. يرجى تفعيل JavaScript وإعادة تحميل الصفحة للوصول إلى المحاضرات والامتحانات.
               </p>
               <a

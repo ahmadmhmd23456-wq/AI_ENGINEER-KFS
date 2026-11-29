@@ -312,7 +312,7 @@ export default function StudentCoursesPage() {
               }}
               onMouseEnter={playCyberHover}
               className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-                currentTerm === 1 ? "bg-[#0A84FF] text-white" : "text-zinc-400 hover:text-[#f5f5f7]"
+                currentTerm === 1 ? "bg-[#262934] text-[#f5f5f7] border border-white/[0.08]" : "text-[#8e8e93] hover:text-[#f5f5f7]"
               }`}
             >
               الترم الأول
@@ -324,7 +324,7 @@ export default function StudentCoursesPage() {
               }}
               onMouseEnter={playCyberHover}
               className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-                currentTerm === 2 ? "bg-[#0A84FF] text-white" : "text-zinc-400 hover:text-[#f5f5f7]"
+                currentTerm === 2 ? "bg-[#262934] text-[#f5f5f7] border border-white/[0.08]" : "text-[#8e8e93] hover:text-[#f5f5f7]"
               }`}
             >
               الترم الثاني

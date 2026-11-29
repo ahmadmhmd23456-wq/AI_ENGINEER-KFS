@@ -144,9 +144,9 @@ export default function SubjectContentPage({
             target="_blank"
             rel="noopener noreferrer"
             onClick={playCyberClick}
-            className="w-full py-3 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
+            className="w-full py-3 bg-[#30D158] hover:bg-[#38DC61] text-[#051a0b] rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
           >
-            <MessageCircle className="w-4 h-4 fill-white" />
+            <MessageCircle className="w-4 h-4" />
             <span>إرسال إيصال التحويل عبر الواتساب لتفعيل الكورس</span>
           </a>
 
@@ -155,7 +155,7 @@ export default function SubjectContentPage({
               playCyberClick();
               router.push("/student/courses");
             }}
-            className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-all"
+            className="w-full py-2.5 bg-[#242731] hover:bg-[#2e323f] text-[#e5e5ea] border border-white/[0.08] rounded-xl text-xs font-semibold transition-all"
           >
             العودة لقائمة المواد
           </button>
@@ -187,18 +187,18 @@ export default function SubjectContentPage({
           </h1>
         </div>
 
-        {/* أزرار التبديل بين الأقسام الثلاثة مع صوت الانتقال Whoosh */}
-        <div className="bg-slate-950 p-1.5 rounded-2xl border border-slate-800 flex items-center gap-1 self-start sm:self-auto">
+        {/* أزرار التبديل بين الأقسام الثلاثة */}
+        <div className="bg-[#101218] p-1 rounded-2xl border border-white/[0.08] flex items-center gap-1 self-start sm:self-auto">
           <button
             onClick={() => {
               playWhoosh();
               setActiveTab("VIDEOS");
             }}
             onMouseEnter={playCyberHover}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
               activeTab === "VIDEOS"
-                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30"
-                : "text-slate-400 hover:text-white"
+                ? "bg-[#262934] text-[#f5f5f7] border border-white/[0.08]"
+                : "text-[#8e8e93] hover:text-[#f5f5f7]"
             }`}
           >
             <Video className="w-4 h-4" />
@@ -211,10 +211,10 @@ export default function SubjectContentPage({
               setActiveTab("FILES");
             }}
             onMouseEnter={playCyberHover}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
               activeTab === "FILES"
-                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30"
-                : "text-slate-400 hover:text-white"
+                ? "bg-[#262934] text-[#f5f5f7] border border-white/[0.08]"
+                : "text-[#8e8e93] hover:text-[#f5f5f7]"
             }`}
           >
             <FileText className="w-4 h-4" />
@@ -227,10 +227,10 @@ export default function SubjectContentPage({
               setActiveTab("EXAMS");
             }}
             onMouseEnter={playCyberHover}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
               activeTab === "EXAMS"
-                ? "bg-blue-600 text-white shadow-md shadow-blue-600/30"
-                : "text-slate-400 hover:text-white"
+                ? "bg-[#262934] text-[#f5f5f7] border border-white/[0.08]"
+                : "text-[#8e8e93] hover:text-[#f5f5f7]"
             }`}
           >
             <FileQuestion className="w-4 h-4" />

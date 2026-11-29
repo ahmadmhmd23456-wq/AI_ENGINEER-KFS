@@ -28,7 +28,7 @@ export default function StudentLayout({ children }: { children: React.ReactNode 
           </div>
           <div>
             <div className="font-bold text-sm text-[#f5f5f7] tracking-tight">منصة كلية الهندسة</div>
-            <div className="text-[11px] text-zinc-400">بوابة الطالب</div>
+            <div className="text-[11px] text-[#8e8e93]">بوابة الطالب</div>
           </div>
         </Link>
 
@@ -43,8 +43,8 @@ export default function StudentLayout({ children }: { children: React.ReactNode 
                 href={item.href}
                 className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all ${
                   isActive
-                    ? "bg-[#0A84FF]/15 text-[#409CFF]"
-                    : "text-zinc-400 hover:text-[#f5f5f7] hover:bg-white/[0.04]"
+                    ? "bg-[#262934] text-[#f5f5f7] border border-white/[0.08]"
+                    : "text-[#8e8e93] hover:text-[#f5f5f7] hover:bg-white/[0.04]"
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -66,7 +66,7 @@ export default function StudentLayout({ children }: { children: React.ReactNode 
 
           <button
             onClick={() => signOut({ callbackUrl: "/login" })}
-            className="p-2.5 rounded-xl bg-[#1d2028] border border-white/[0.08] text-zinc-400 hover:text-[#FF6961] hover:bg-[#FF453A]/10 transition-all text-xs"
+            className="p-2.5 rounded-xl bg-[#1d2028] border border-white/[0.08] text-[#8e8e93] hover:text-[#FF6961] hover:bg-[#FF453A]/10 transition-all text-xs"
             title="تسجيل الخروج"
           >
             <LogOut className="w-4 h-4" />
@@ -92,7 +92,7 @@ export default function StudentLayout({ children }: { children: React.ReactNode 
               key={item.href}
               href={item.href}
               className={`flex flex-col items-center gap-1 py-1.5 px-3.5 rounded-xl text-[11px] font-semibold transition-all ${
-                isActive ? "text-[#409CFF] bg-[#0A84FF]/12" : "text-zinc-400 hover:text-zinc-200"
+                isActive ? "text-[#f5f5f7] bg-[#262934]" : "text-[#8e8e93] hover:text-[#d1d1d6]"
               }`}
             >
               <Icon className="w-5 h-5" />

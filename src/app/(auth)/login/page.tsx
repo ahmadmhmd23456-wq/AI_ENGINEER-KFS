@@ -964,14 +964,14 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#070b14] flex flex-col items-center justify-center p-4 text-center text-slate-400 font-cairo">
-          <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-3" />
+        <div className="min-h-screen bg-[#0b0c10] flex flex-col items-center justify-center p-4 text-center text-[#8e8e93] font-cairo">
+          <div className="w-8 h-8 border-2 border-[#0A84FF] border-t-transparent rounded-full animate-spin mb-3" />
           <p className="text-xs">جاري تهيئة منصة هندسة التعليمية...</p>
-          <div className="eng-slow-network-hint mt-5 max-w-xs rounded-2xl border border-amber-500/30 bg-slate-900/90 p-4 text-center space-y-2.5">
-            <p className="text-xs font-bold text-amber-300">
+          <div className="eng-slow-network-hint mt-5 max-w-xs rounded-2xl border border-white/[0.1] bg-[#15171e] p-4 text-center space-y-2.5">
+            <p className="text-xs font-bold text-[#f5f5f7]">
               يستغرق التحميل وقتاً أطول من المعتاد
             </p>
-            <p className="text-[11px] text-slate-300 leading-relaxed">
+            <p className="text-[11px] text-[#8e8e93] leading-relaxed">
               قد يكون اتصال الإنترنت ضعيفاً أو تعذر تنزيل ملفات الصفحة. تأكد من الاتصال ثم أعد التحميل.
             </p>
             <a

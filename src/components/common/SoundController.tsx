@@ -51,7 +51,7 @@ export default function SoundController() {
       {showBackToTop && (
         <button
           onClick={scrollToTop}
-          className="float-bob w-11 h-11 rounded-full bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shadow-lg shadow-blue-600/40 border border-blue-400/30 transition-all hover:scale-110 active:scale-95 group"
+          className="float-bob w-11 h-11 rounded-full bg-[#262934] hover:bg-[#323644] text-[#f5f5f7] flex items-center justify-center shadow-lg border border-white/[0.1] transition-all hover:scale-105 active:scale-95 group"
           title="العودة لأعلى"
           aria-label="العودة لأعلى"
         >
@@ -62,18 +62,18 @@ export default function SoundController() {
       {/* زر التحكم في المؤثرات الصوتية (تشغيل / كتم) */}
       <button
         onClick={handleToggleSound}
-        className={`w-11 h-11 rounded-full flex items-center justify-center transition-all shadow-xl hover:scale-110 active:scale-95 border ${
+        className={`w-11 h-11 rounded-full flex items-center justify-center transition-all shadow-lg hover:scale-105 active:scale-95 border ${
           soundOn
-            ? "bg-slate-900/90 hover:bg-slate-800 text-blue-400 border-blue-500/40 shadow-blue-500/20 eng-glow-blue"
-            : "bg-slate-950/90 hover:bg-slate-900 text-slate-500 border-slate-800"
+            ? "bg-[#15171e]/95 hover:bg-[#1e212b] text-[#f5f5f7] border-white/[0.12]"
+            : "bg-[#101218]/90 hover:bg-[#15171e] text-[#8e8e93] border-white/[0.07]"
         }`}
         title={soundOn ? "المؤثرات الصوتية مفعلة (انقر للكتم)" : "المؤثرات الصوتية مكتومة (انقر للتشغيل)"}
         aria-label="تبديل الصوت"
       >
         {soundOn ? (
-          <Volume2 className="w-5 h-5 text-blue-400" />
+          <Volume2 className="w-5 h-5 text-[#409CFF]" />
         ) : (
-          <VolumeX className="w-5 h-5 text-slate-500" />
+          <VolumeX className="w-5 h-5 text-[#8e8e93]" />
         )}
       </button>
     </div>

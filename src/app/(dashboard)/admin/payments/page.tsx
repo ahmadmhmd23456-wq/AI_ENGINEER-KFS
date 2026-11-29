@@ -275,7 +275,7 @@ export default function AdminPaymentsPage() {
           <button
             type="button"
             onClick={() => openGrantModal("BUNDLE")}
-            className="w-full py-2.5 px-4 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-all shadow-lg shadow-amber-900/30"
+            className="w-full py-2.5 px-4 bg-[#0A84FF] hover:bg-[#2E96FF] text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
           >
             <Layers className="w-4 h-4" />
             <span>تفعيل عرض كل المواد (1200 ج.م)</span>
@@ -984,10 +984,10 @@ export default function AdminPaymentsPage() {
                     !selectedUserId ||
                     (grantMode === "SINGLE" ? !selectedSubjectId : selectedBundleSubjectIds.length === 0)
                   }
-                  className={`px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 transition-all shadow-lg disabled:opacity-50 ${
+                  className={`px-6 py-2.5 rounded-xl font-semibold flex items-center gap-2 transition-all disabled:opacity-50 ${
                     grantMode === "BUNDLE"
-                      ? "bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950"
-                      : "bg-emerald-600 hover:bg-emerald-500 text-white"
+                      ? "bg-[#0A84FF] hover:bg-[#2E96FF] text-white"
+                      : "bg-[#30D158] hover:bg-[#38DC61] text-[#051a0b]"
                   }`}
                 >
                   <Check className="w-4 h-4" />
