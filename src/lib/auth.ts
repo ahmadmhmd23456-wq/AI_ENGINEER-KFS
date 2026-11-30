@@ -410,6 +410,7 @@ export const authOptions: NextAuthOptions = {
         token.academicLevelId = (user as any).academicLevelId;
         token.sessionId = crypto.randomUUID();
         token.signedInAt = Date.now();
+        token.syncedAt = Date.now();
       }
 
       if (trigger === "update" && session) {
@@ -418,7 +419,12 @@ export const authOptions: NextAuthOptions = {
         if (session.phone) token.phone = session.phone;
       }
 
-      if (token.email) {
+      const lastSyncedAt = typeof token.syncedAt === "number" ? token.syncedAt : 0;
+      const shouldRefreshTokenFromDb =
+        Boolean(token.email) &&
+        (!token.id || trigger === "update" || Date.now() - lastSyncedAt > 60_000);
+
+      if (shouldRefreshTokenFromDb && token.email) {
         const dbUser = await prisma.user.findUnique({
           where: { email: token.email },
           select: {
@@ -436,6 +442,7 @@ export const authOptions: NextAuthOptions = {
           token.status = dbUser.status;
           token.phone = dbUser.phone;
           token.academicLevelId = dbUser.academicLevelId;
+          token.syncedAt = Date.now();
         }
       }
 

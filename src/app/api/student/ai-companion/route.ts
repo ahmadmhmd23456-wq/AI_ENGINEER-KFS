@@ -17,22 +17,31 @@ import { formatDurationArabic } from "@/lib/video-helper";
 
 export const maxDuration = 60;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const { error, user: authUser } = await requireAuth();
     if (error || !authUser) return error!;
     const userId = authUser.id;
 
+    const { searchParams } = new URL(req.url);
+    const mode = searchParams.get("mode");
+
     const context = await getStudentLearningContext(userId);
     if (!context) {
-      return NextResponse.json({ error: "الحساب غير موجود" }, { status: 404 });
+      return NextResponse.json({ error: "الحساب غير موجود" }, { status: 404, headers: NO_STORE_HEADERS });
     }
 
-    let rawMessages = await prisma.aiChatMessage.findMany({
+    // وضع الملخص السريع للزر العائم لتخفيف الضغط على قاعدة البيانات وفك التشفير أثناء التصفح
+    if (mode === "summary") {
+      return NextResponse.json({ context }, { headers: NO_STORE_HEADERS });
+    }
+
+    const latestDesc = await prisma.aiChatMessage.findMany({
       where: { userId },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "desc" },
       take: 60,
     });
+    let rawMessages = latestDesc.reverse();
 
     // رسالة ترحيب استباقية مشفرة عند أول دخول أو تذكير لطيف عند وجود محاضرات منسية
     const now = Date.now();
@@ -286,6 +295,41 @@ export async function POST(req: NextRequest) {
           }),
         },
       });
+
+      // تقليم الصور القديمة في رسائل الطالب (الاحتفاظ بآخر 10 صور فقط لتجنب تضخم قاعدة البيانات مع الحفاظ على النص والحلول)
+      if (validImageDataUrl) {
+        const recentUserMsgs = await prisma.aiChatMessage.findMany({
+          where: { userId, role: "USER" },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+          select: { id: true, encryptedContent: true },
+        });
+        let seenImages = 0;
+        const pruneOps: Promise<unknown>[] = [];
+        for (const msgRow of recentUserMsgs) {
+          const decoded = decodeChatPayload(userId, msgRow.encryptedContent);
+          if (decoded.imageDataUrl) {
+            seenImages += 1;
+            if (seenImages > 10) {
+              pruneOps.push(
+                prisma.aiChatMessage.update({
+                  where: { id: msgRow.id },
+                  data: {
+                    encryptedContent: encodeChatPayload(userId, {
+                      ...decoded,
+                      text: decoded.text || "[صورة سؤال سابقة]",
+                      imageDataUrl: null,
+                    }),
+                  },
+                })
+              );
+            }
+          }
+        }
+        if (pruneOps.length > 0) {
+          await Promise.allSettled(pruneOps);
+        }
+      }
 
       return NextResponse.json({
         success: true,

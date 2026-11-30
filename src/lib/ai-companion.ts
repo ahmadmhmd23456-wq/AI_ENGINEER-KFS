@@ -934,6 +934,31 @@ export const CIVIL_LEVEL1_TIMETABLE_TEXT = `جدول طلاب المستوى ا�
 
 const AI_LLM_VAULT_ID = "PLATFORM_AI_LLM_VAULT";
 const AI_LLM_SETTING_KEY = "AI_LLM_CONFIG";
+const AI_CONFIG_CACHE_TTL_MS = 60_000;
+
+let cachedAiKeys: { value: AiLlmConfig; expiresAt: number } | null = null;
+let cachedTeachingStyle: { value: string; expiresAt: number } | null = null;
+const geminiSlotCooldownUntil = new Map<string, number>();
+
+export function parseApiKeys(raw?: string | null): string[] {
+  if (!raw || typeof raw !== "string") return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[\s,;]+/)) {
+    const k = part.trim();
+    if (k && !seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  return out;
+}
+
+export function resetGeminiCooldownsForTests(): void {
+  geminiSlotCooldownUntil.clear();
+  cachedAiKeys = null;
+  cachedTeachingStyle = null;
+}
 
 export interface AiLlmConfig {
   geminiKey?: string;
@@ -943,6 +968,10 @@ export interface AiLlmConfig {
 }
 
 export async function getOptionalAiKeys(): Promise<AiLlmConfig> {
+  if (cachedAiKeys && Date.now() < cachedAiKeys.expiresAt) {
+    return cachedAiKeys.value;
+  }
+
   let geminiKey = process.env.GEMINI_API_KEY;
   let groqKey = process.env.GROQ_API_KEY;
   let openRouterKey = process.env.OPENROUTER_API_KEY;
@@ -964,7 +993,9 @@ export async function getOptionalAiKeys(): Promise<AiLlmConfig> {
     // تجاهل والعودة لمتغيرات البيئة
   }
 
-  return { geminiKey, groqKey, openRouterKey, openAiKey };
+  const resolved = { geminiKey, groqKey, openRouterKey, openAiKey };
+  cachedAiKeys = { value: resolved, expiresAt: Date.now() + AI_CONFIG_CACHE_TTL_MS };
+  return resolved;
 }
 
 export async function saveAiLlmConfig(input: AiLlmConfig): Promise<void> {
@@ -1002,6 +1033,7 @@ export async function saveAiLlmConfig(input: AiLlmConfig): Promise<void> {
     update: { value: encrypted },
     create: { key: AI_LLM_SETTING_KEY, value: encrypted },
   });
+  cachedAiKeys = null;
 }
 
 export async function getAiLlmConfigSummary() {
@@ -1121,52 +1153,73 @@ async function callGemini(params: {
   models?: string[];
 }): Promise<{ ok: boolean; model?: string; text?: string; error?: string }> {
   const models = params.models && params.models.length > 0 ? params.models : ACADEMIC_GEMINI_MODELS;
+  const apiKeys = parseApiKeys(params.apiKey);
+  if (apiKeys.length === 0) {
+    return { ok: false, error: "لم يتم تهيئة مفتاح Gemini" };
+  }
+
   let lastError = "فشل الاتصال بـ Gemini";
+  const now = Date.now();
 
+  // تدوير الطلب عبر المفاتيح والنماذج مع تجاوز أي خانة أبلغت عن 429 مؤخراً لمدة 45 ثانية
   for (const model of models) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-          params.apiKey
-        )}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...(params.systemInstruction
-              ? { systemInstruction: { parts: [{ text: params.systemInstruction }] } }
-              : {}),
-            contents: params.contents,
-            generationConfig: {
-              temperature: params.temperature ?? 0.7,
-              maxOutputTokens: params.maxOutputTokens ?? 2048,
-              ...(params.jsonMode ? { responseMimeType: "application/json" } : {}),
-            },
-          }),
-          signal: AbortSignal.timeout(params.timeoutMs ?? 20000),
-        }
-      );
-
-      if (res.ok) {
-        const data = await res.json();
-        const parts = data?.candidates?.[0]?.content?.parts || [];
-        const combinedText = parts
-          .filter((p: any) => !p?.thought && typeof p?.text === "string")
-          .map((p: any) => p.text)
-          .join("")
-          .trim();
-        if (combinedText) {
-          return { ok: true, model, text: combinedText };
-        }
-        lastError = `رد فارغ من ${model}`;
-      } else {
-        const errText = await res.text().catch(() => "");
-        lastError = `HTTP ${res.status} (${model}): ${errText.slice(0, 180)}`;
-        // لو المفتاح نفسه مرفوض لا داعي لتكرار النموذج
-        if (res.status === 400 || res.status === 401 || res.status === 403) break;
+    for (let keyIdx = 0; keyIdx < apiKeys.length; keyIdx++) {
+      const candidateKey = apiKeys[keyIdx];
+      const slotKey = `${keyIdx}:${model}`;
+      const cooldownUntil = geminiSlotCooldownUntil.get(slotKey) || 0;
+      if (now < cooldownUntil) {
+        continue;
       }
-    } catch (e: any) {
-      lastError = e?.message || `فشل الاتصال بـ ${model}`;
+
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            candidateKey
+          )}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...(params.systemInstruction
+                ? { systemInstruction: { parts: [{ text: params.systemInstruction }] } }
+                : {}),
+              contents: params.contents,
+              generationConfig: {
+                temperature: params.temperature ?? 0.7,
+                maxOutputTokens: params.maxOutputTokens ?? 2048,
+                ...(params.jsonMode ? { responseMimeType: "application/json" } : {}),
+              },
+            }),
+            signal: AbortSignal.timeout(params.timeoutMs ?? 20000),
+          }
+        );
+
+        if (res.ok) {
+          const data = await res.json();
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const combinedText = parts
+            .filter((p: any) => !p?.thought && typeof p?.text === "string")
+            .map((p: any) => p.text)
+            .join("")
+            .trim();
+          if (combinedText) {
+            return { ok: true, model, text: combinedText };
+          }
+          lastError = `رد فارغ من ${model}`;
+        } else {
+          const errText = await res.text().catch(() => "");
+          lastError = `HTTP ${res.status} (${model}): ${errText.slice(0, 180)}`;
+          if (res.status === 429) {
+            geminiSlotCooldownUntil.set(slotKey, Date.now() + 45_000);
+          }
+          // لو المفتاح نفسه مرفوض أمنياً نوقف استخدامه على باقي النماذج ونكمل لباقي المفاتيح إن وجدت
+          if (res.status === 400 || res.status === 401 || res.status === 403) {
+            geminiSlotCooldownUntil.set(slotKey, Date.now() + 120_000);
+          }
+        }
+      } catch (e: any) {
+        lastError = e?.message || `فشل الاتصال بـ ${model}`;
+      }
     }
   }
 
@@ -1242,9 +1295,14 @@ export async function testConfiguredAiProvider(): Promise<{
 const AI_TEACHING_STYLE_KEY = "AI_TEACHING_STYLE";
 
 export async function getTeachingStyleGuide(): Promise<string> {
+  if (cachedTeachingStyle && Date.now() < cachedTeachingStyle.expiresAt) {
+    return cachedTeachingStyle.value;
+  }
   try {
     const row = await prisma.platformSetting.findUnique({ where: { key: AI_TEACHING_STYLE_KEY } });
-    return row?.value?.trim() || "";
+    const value = row?.value?.trim() || "";
+    cachedTeachingStyle = { value, expiresAt: Date.now() + AI_CONFIG_CACHE_TTL_MS };
+    return value;
   } catch {
     return "";
   }
@@ -1257,6 +1315,7 @@ export async function saveTeachingStyleGuide(styleText: string): Promise<void> {
     update: { value: trimmed },
     create: { key: AI_TEACHING_STYLE_KEY, value: trimmed },
   });
+  cachedTeachingStyle = { value: trimmed, expiresAt: Date.now() + AI_CONFIG_CACHE_TTL_MS };
 }
 
 export async function analyzeLectureVideo(videoRecordId: string): Promise<{

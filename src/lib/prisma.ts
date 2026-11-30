@@ -18,7 +18,11 @@ function createPrismaClient(): PrismaClient {
 
   // If using Neon serverless connection string (PostgreSQL)
   if (connectionString && (connectionString.startsWith("postgres://") || connectionString.startsWith("postgresql://"))) {
-    const adapter = new PrismaNeon({ connectionString });
+    const adapter = new PrismaNeon({
+      connectionString,
+      max: 10,
+      idleTimeoutMillis: 15000,
+    });
     return new PrismaClient({
       adapter,
       log: process.env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"],
@@ -33,6 +37,7 @@ function createPrismaClient(): PrismaClient {
 
 export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+// الاحتفاظ بالنسخة في الذاكرة الدافئة للخادم السحابي (Warm Serverless Instances) لتقليل فتح الاتصالات
+globalForPrisma.prisma = prisma;
 
 export default prisma;

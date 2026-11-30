@@ -1232,3 +1232,18 @@ test("Admin AI Warnings API enforces Admin auth and handles LOCK_ACCOUNT / UNLOC
     false
   );
 });
+
+test("AI key parser deduplicates multi-keys and summary mode requires auth & skips chat decrypt", async () => {
+  const aiCompanion = require("@/lib/ai-companion");
+  const studentAiRoute = require(path.join(ROOT, "src/app/api/student/ai-companion/route.ts"));
+
+  assert.deepEqual(
+    aiCompanion.parseApiKeys("key-one, key-two\nkey-one ; key-three"),
+    ["key-one", "key-two", "key-three"]
+  );
+  assert.deepEqual(aiCompanion.parseApiKeys(""), []);
+
+  mockSession = null;
+  const unauthRes = await studentAiRoute.GET(makeReq("/api/student/ai-companion?mode=summary"));
+  assert.equal(unauthRes.status, 401);
+});

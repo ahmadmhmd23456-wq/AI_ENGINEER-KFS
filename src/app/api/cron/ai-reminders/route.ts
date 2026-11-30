@@ -21,22 +21,30 @@ async function dispatchReminders(req: NextRequest) {
       OR: [{ lastAiReminderAt: null }, { lastAiReminderAt: { lte: twentyHoursAgo } }],
     },
     select: { id: true },
+    orderBy: [{ lastAiReminderAt: "asc" }],
+    take: 40,
   });
 
   let remindedCount = 0;
 
-  for (const s of students) {
-    const context = await getStudentLearningContext(s.id);
-    if (!context) continue;
-
-    const hasPending =
-      context.unwatchedLectures.length > 0 ||
-      context.unfinishedLectures.length > 0 ||
-      context.pendingExams.length > 0;
-
-    if (hasPending) {
-      const res = await sendPhoneReminderToStudent(s.id);
-      if (res.sent) remindedCount++;
+  // معالجة على دفعات صغيرة (5 طلاب بالتوازي) لتفادي انتهاء مهلة الدالة السحابية عند نمو عدد الطلاب
+  for (let i = 0; i < students.length; i += 5) {
+    const batch = students.slice(i, i + 5);
+    const results = await Promise.allSettled(
+      batch.map(async (s) => {
+        const context = await getStudentLearningContext(s.id);
+        if (!context) return false;
+        const hasPending =
+          context.unwatchedLectures.length > 0 ||
+          context.unfinishedLectures.length > 0 ||
+          context.pendingExams.length > 0;
+        if (!hasPending) return false;
+        const res = await sendPhoneReminderToStudent(s.id);
+        return Boolean(res.sent);
+      })
+    );
+    for (const r of results) {
+      if (r.status === "fulfilled" && r.value) remindedCount++;
     }
   }
 

@@ -96,7 +96,7 @@ export default function StudentAiCompanionPage() {
         const img = new Image();
         img.onerror = () => reject(new Error("صيغة الصورة غير صالحة"));
         img.onload = () => {
-          const maxDim = 1280;
+          const maxDim = 1150;
           let { width, height } = img;
           if (width > maxDim || height > maxDim) {
             if (width >= height) {
@@ -118,7 +118,7 @@ export default function StudentAiCompanionPage() {
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL("image/jpeg", 0.84));
+          resolve(canvas.toDataURL("image/jpeg", 0.78));
         };
         img.src = String(reader.result);
       };

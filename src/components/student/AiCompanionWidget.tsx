@@ -25,7 +25,28 @@ export default function AiCompanionWidget() {
 
   useEffect(() => {
     if (isOnAiPage) return;
-    fetch("/api/student/ai-companion")
+
+    const CACHE_KEY = "eng_ai_widget_summary_v1";
+    const CACHE_TTL_MS = 3 * 60 * 1000;
+
+    try {
+      const cachedRaw = sessionStorage.getItem(CACHE_KEY);
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached?.ts && Date.now() - cached.ts < CACHE_TTL_MS && cached.context) {
+          const u = cached.context.unwatchedLectures || [];
+          const f = cached.context.unfinishedLectures || [];
+          setUnwatched(u);
+          setUnfinished(f);
+          setPendingCount(u.length + f.length);
+          return;
+        }
+      }
+    } catch {
+      // تجاهل خطأ القراءة من sessionStorage
+    }
+
+    fetch("/api/student/ai-companion?mode=summary")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!data?.context) return;
@@ -34,6 +55,11 @@ export default function AiCompanionWidget() {
         setUnwatched(u);
         setUnfinished(f);
         setPendingCount(u.length + f.length);
+        try {
+          sessionStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), context: data.context }));
+        } catch {
+          // تجاهل
+        }
       })
       .catch(() => {});
   }, [isOnAiPage, pathname]);
