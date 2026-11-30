@@ -82,6 +82,7 @@ export interface StudentLearningContext {
     lastAiReminderAt: Date | null;
   };
   enrolledSubjectsCount: number;
+  enrolledSubjectNames?: string[];
   unwatchedLectures: LectureReminderItem[];
   unfinishedLectures: LectureReminderItem[];
   pendingExams: ExamReminderItem[];
@@ -237,6 +238,7 @@ export async function getStudentLearningContext(userId: string): Promise<Student
       lastAiReminderAt: user.lastAiReminderAt,
     },
     enrolledSubjectsCount: subjects.length,
+    enrolledSubjectNames: subjects.map((s) => s.name),
     unwatchedLectures,
     unfinishedLectures,
     pendingExams,
@@ -723,6 +725,14 @@ export function isAcademicQuestionMessage(
     "صح ام خطا",
     "اختيار",
     "اختر",
+    "لخص",
+    "ملخص",
+    "اختبرني",
+    "اسالني",
+    "كويز",
+    "مراجعه",
+    "قوانين",
+    "خطه مذاكره",
   ];
   if (academicKeywords.some((k) => norm.includes(k))) return true;
 
@@ -1646,8 +1656,13 @@ export async function generateAiCompanionReply(params: {
   const [{ geminiKey, openAiKey, groqKey, openRouterKey }, curriculumKnowledge] =
     await Promise.all([getOptionalAiKeys(), getStudentCurriculumKnowledge(userId)]);
 
+  const enrolledNamesText =
+    context.enrolledSubjectNames && context.enrolledSubjectNames.length > 0
+      ? ` (${context.enrolledSubjectNames.join("، ")})`
+      : "";
+
   const lectureSummaryText = [
-    `المواد المشترك بها: ${context.enrolledSubjectsCount}`,
+    `المواد المشترك بها: ${context.enrolledSubjectsCount}${enrolledNamesText}`,
     `محاضرات جديدة لم يسمعها (${context.unwatchedLectures.length}): ${
       context.unwatchedLectures
         .slice(0, 5)
@@ -1771,16 +1786,18 @@ export async function generateAiCompanionReply(params: {
       : "";
 
   const academicPromptRules = isAcademicQuestion
-    ? `قواعد حل الأسئلة والمسائل الهندسية (أولوية قصوى للدقة العلمية 100%):
-1. الطالب باعتلك سؤال علمي أو مسألة أو كود أو صورة سؤال: هنا الدقة والصحة العلمية أهم من الاختصار! ممنوع التسرع أو التخمين.
+    ? `قواعد حل الأسئلة والمسائل والشرح الهندسي (أولوية قصوى للدقة العلمية 100%):
+1. الطالب باعتلك سؤال علمي أو مسألة أو كود أو طلب ملخص/اختبار أو صورة سؤال: هنا الدقة والصحة العلمية أهم من الاختصار! ممنوع التسرع أو التخمين.
 2. اقرأ المعطيات والأرقام والإشارات والوحدات (أو الصورة والرسمة) بحذر شديد قبل أي حساب. ولو سياق المحاضرات المذكور يخص موضوعاً مختلفاً عن سؤال الطالب الحالي، تجاهل سياق المحاضرة وحل سؤال الطالب نفسه بدقة.
-3. اشرح الحل خطوة بخطوة بترتيب واضح:
+3. لو الطالب أرفق صورة سؤال: ابدأ بكتابة نص أو معطيات السؤال كما قرأتها من الصورة باختصار في أول سطرين، ثم ابدأ الحل.
+4. اشرح الحل خطوة بخطوة بترتيب واضح:
    - اكتب القانون أو المبدأ الهندسي المستخدم أولاً.
    - عوّض بالأرقام والوحدات خطوة بسطر منفصل واحسب الناتج بدقة حسابية كاملة.
    - راجع الناتج النهائي وتأكد من الوحدات والإشارات (والتحويل بين الدرجات والراديان أو الوحدات الهندسية مثل kΩ/Ω و mA/A و kW/W) وقارنه بكل الاختيارات المتاحة لو السؤال اختيار من متعدد (MCQ).
    - اختم بسطر واضح فيه "الإجابة النهائية:" (والحرف الصحيح لو MCQ).
-4. لو الصورة غير واضحة أو فيها جزء مقطوع أو معطى ناقص: قل للطالب بوضوح ما هو الجزء غير الواضح بدلاً من تأليف أرقام خاطئة.
-5. للتنسيق الرياضي والكتابي: اكتب المعادلات بوضوح بصيغة LaTeX سليمة مثل $...$ أو $$...$$ (أو برموز واضحة)، واكتب العناوين والخطوات بأرقام وأسطر منظمة بدون رموز ماركداون مثل ### أو ** أو --- لأن واجهة الشات تعرض النص والمعادلات مباشرة، ولا تستخدم أي تنسيق JSON — اكتب الحل والشرح العربي/الإنجليزي مباشرة.`
+5. لو طلب اختبار/كويز: جهّز أسئلة MCQ هندسية دقيقة بمستوى جامعي مرتبطة بمواده وقسمه، وضع الإجابات الصحيحة مع التعليل المختصر في قسم واضح في الأسفل.
+6. لو الصورة غير واضحة أو فيها جزء مقطوع أو معطى ناقص: قل للطالب بوضوح ما هو الجزء غير الواضح بدلاً من تأليف أرقام خاطئة.
+7. للتنسيق الرياضي والكتابي: اكتب المعادلات بوضوح بصيغة LaTeX سليمة مثل $...$ أو $$...$$ (أو برموز واضحة)، واكتب العناوين والخطوات بأرقام وأسطر منظمة بدون رموز ماركداون مثل ### أو ** أو --- لأن واجهة الشات تعرض النص والمعادلات مباشرة، ولا تستخدم أي تنسيق JSON — اكتب الحل والشرح العربي/الإنجليزي مباشرة.`
     : `قواعد الأسلوب المهمة جداً:
 1. خليك رايق وسالك وودود في كلامك:
    - مثال لو قالك "عامل إيه يسطا": رد ببساطة زي "فل الفل يا عم، إنت إيه الدنيا؟" أو "تمام والله، أخبارك إنت إيه؟".

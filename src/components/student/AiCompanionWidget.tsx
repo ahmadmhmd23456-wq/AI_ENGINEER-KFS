@@ -181,9 +181,24 @@ export default function AiCompanionWidget() {
                 </div>
               </div>
             ) : (
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                ارغي معايا في أي حاجة تيجي في بالك، أو افتح الشات الكامل.
-              </p>
+              <div className="space-y-2">
+                <p className="text-[11px] text-[#8e8e93] leading-relaxed">
+                  اسألني في أي مسألة أو كود، أو اطلب ملخص محاضرة أو جدولك، أو افتح الشات الكامل لرفع صور الأسئلة.
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {["لخّصلي أهم قوانين موادي", "اختبرني بـ 3 أسئلة", "جدولي إيه؟"].map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      disabled={sending}
+                      onClick={() => setQuickMsg(q)}
+                      className="px-2 py-1 rounded-lg bg-[#1d2028] hover:bg-[#262934] border border-white/[0.08] text-[10px] text-[#d1d1d6] transition-colors"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 

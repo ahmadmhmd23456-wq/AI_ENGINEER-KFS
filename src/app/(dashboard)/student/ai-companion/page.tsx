@@ -34,6 +34,12 @@ import {
   BellOff,
   PauseCircle,
   Award,
+  Copy,
+  Check,
+  BookmarkPlus,
+  AlertCircle,
+  Calculator,
+  Calendar,
 } from "lucide-react";
 import { playCyberClick, playCyberHover, playSuccessChime } from "@/lib/sound";
 import { AI_STICKERS, REACTION_EMOJIS, getStickerById } from "@/lib/ai-stickers";
@@ -74,6 +80,11 @@ export default function StudentAiCompanionPage() {
   const [activeReactionMsgId, setActiveReactionMsgId] = useState<string | null>(null);
   const [pendingImage, setPendingImage] = useState<string | null>(null);
   const [previewModalImage, setPreviewModalImage] = useState<string | null>(null);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [savingNoteIds, setSavingNoteIds] = useState<Record<string, boolean>>({});
+  const [savedNoteIds, setSavedNoteIds] = useState<Record<string, boolean>>({});
+  const [isDraggingImage, setIsDraggingImage] = useState(false);
 
   // إضافة سر جديد
   const [secretContent, setSecretContent] = useState("");
@@ -87,6 +98,7 @@ export default function StudentAiCompanionPage() {
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
   const compressImageFile = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -168,10 +180,14 @@ export default function StudentAiCompanionPage() {
     const imageToSend = !textOverride && !stickerId ? pendingImage : null;
     if ((!text && !stickerId && !imageToSend) || sending) return;
 
+    setChatError(null);
     playCyberClick();
     if (!textOverride && !stickerId) {
       setInputMsg("");
       setPendingImage(null);
+      if (composerRef.current) {
+        composerRef.current.style.height = "auto";
+      }
     }
     setShowStickers(false);
     setSending(true);
@@ -202,7 +218,7 @@ export default function StudentAiCompanionPage() {
           imageDataUrl: imageToSend,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setMessages((prev) => [
           ...prev.filter((m) => m.id !== tempId),
@@ -243,11 +259,63 @@ export default function StudentAiCompanionPage() {
           setLastWaUrl(data.phoneDispatch.waDirectUrl);
           fetchData();
         }
+      } else {
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
+        if (!textOverride && !stickerId) {
+          setInputMsg((curr) => curr || text);
+          if (imageToSend) setPendingImage((curr) => curr || imageToSend);
+        }
+        setChatError(data?.error || "تعذر إرسال الرسالة الآن، حاول مرة أخرى بعد لحظات.");
+      }
+    } catch {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      if (!textOverride && !stickerId) {
+        setInputMsg((curr) => curr || text);
+        if (imageToSend) setPendingImage((curr) => curr || imageToSend);
+      }
+      setChatError("انقطع الاتصال بالسيرفر، تأكد من الإنترنت وجرب مرة ثانية.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleCopyMessage = async (msgId: string, content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedMsgId(msgId);
+      setTimeout(() => {
+        setCopiedMsgId((curr) => (curr === msgId ? null : curr));
+      }, 1800);
+    } catch {
+      // تجاهل
+    }
+  };
+
+  const handleSaveReplyAsNote = async (msgId: string, content: string) => {
+    if (!content.trim() || savingNoteIds[msgId] || savedNoteIds[msgId]) return;
+    setSavingNoteIds((prev) => ({ ...prev, [msgId]: true }));
+    try {
+      const firstLine = content.split("\n").find((l) => l.trim())?.trim() || "ملخص من بشمهندس هندكس";
+      const title = firstLine.length > 34 ? firstLine.slice(0, 34) + "..." : firstLine;
+      const res = await fetch("/api/student/ai-companion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "ADD_SECRET",
+          title,
+          content: content.trim(),
+          category: "NOTE",
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.secret) {
+        setSecrets((prev) => [data.secret, ...prev]);
+        setSavedNoteIds((prev) => ({ ...prev, [msgId]: true }));
       }
     } catch {
       // تجاهل
     } finally {
-      setSending(false);
+      setSavingNoteIds((prev) => ({ ...prev, [msgId]: false }));
     }
   };
 
@@ -398,25 +466,22 @@ export default function StudentAiCompanionPage() {
   return (
     <div className="space-y-6 pb-20 sm:pb-6" dir="rtl">
       {/* رأس الصفحة وضمان الخصوصية المطلقة */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-[#0d1628] to-slate-900 border border-cyan-500/25 p-5 sm:p-6 shadow-2xl">
-        <div className="absolute -top-24 -left-24 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -right-24 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-
+      <div className="relative overflow-hidden rounded-3xl bg-[#15171e] border border-white/[0.08] p-5 sm:p-6 shadow-2xl">
         <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center text-white shadow-lg shadow-cyan-500/25 flex-shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-[#0A84FF] flex items-center justify-center text-white shadow-lg flex-shrink-0">
               <Bot className="w-7 h-7" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-bold text-white">بشمهندس هندكس</h1>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
+                <h1 className="text-xl sm:text-2xl font-bold text-[#f5f5f7]">بشمهندس هندكس</h1>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#30D158]/15 border border-[#30D158]/30 text-[#30D158] text-[10px] font-bold">
                   <Lock className="w-3 h-3" />
                   <span>مشفر AES-256 لك وحدك</span>
                 </span>
               </div>
-              <p className="text-xs text-slate-300 mt-1 leading-relaxed max-w-2xl">
-                صاحبك في الكلية للدردشة والمذاكرة — كل محادثاتك وملاحظاتك مشفرة بالكامل وخاصة بحسابك وحدك (لا يطلع عليها أي شخص آخر)، وبيفكرك بالمحاضرات الجديدة واللي نسيت تكملها برسائل على رقمك الخاص.
+              <p className="text-xs text-[#8e8e93] mt-1 leading-relaxed max-w-2xl">
+                زميلك الهندسي لحل المسائل بالخطوات، قراءة صور الأسئلة، التلخيص والاختبار، وجدول السكاشن والمذاكرة — كل محادثاتك وملاحظاتك مشفرة لك وحدك.
               </p>
             </div>
           </div>
@@ -426,7 +491,7 @@ export default function StudentAiCompanionPage() {
               type="button"
               onClick={handleSendPhoneReminder}
               disabled={sendingPhone}
-              className="px-3.5 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
+              className="px-3.5 py-2 bg-[#30D158]/15 hover:bg-[#30D158] text-[#30D158] hover:text-black border border-[#30D158]/30 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
             >
               <Phone className="w-3.5 h-3.5" />
               <span>{sendingPhone ? "جاري الإرسال..." : "ابعتلي تذكير لرقمي"}</span>
@@ -435,7 +500,7 @@ export default function StudentAiCompanionPage() {
         </div>
 
         {/* تبويبات الموبايل والكمبيوتر */}
-        <div className="relative flex flex-wrap items-center gap-2 mt-5 pt-4 border-t border-slate-800/80">
+        <div className="relative flex flex-wrap items-center gap-2 mt-5 pt-4 border-t border-white/[0.08]">
           <button
             type="button"
             onClick={() => {
@@ -444,8 +509,8 @@ export default function StudentAiCompanionPage() {
             }}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
               activeTab === "CHAT"
-                ? "bg-cyan-600 text-white shadow-lg shadow-cyan-600/25"
-                : "bg-slate-950/60 text-slate-400 hover:text-white border border-slate-800"
+                ? "bg-[#0A84FF] text-white"
+                : "bg-[#111318] text-[#8e8e93] hover:text-[#f5f5f7] border border-white/[0.08]"
             }`}
           >
             <Bot className="w-4 h-4" />
@@ -460,8 +525,8 @@ export default function StudentAiCompanionPage() {
             }}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
               activeTab === "SECRETS"
-                ? "bg-violet-600 text-white shadow-lg shadow-violet-600/25"
-                : "bg-slate-950/60 text-slate-400 hover:text-white border border-slate-800"
+                ? "bg-[#262934] text-[#f5f5f7] border border-white/20"
+                : "bg-[#111318] text-[#8e8e93] hover:text-[#f5f5f7] border border-white/[0.08]"
             }`}
           >
             <Lock className="w-4 h-4" />
@@ -476,14 +541,14 @@ export default function StudentAiCompanionPage() {
             }}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
               activeTab === "REMINDERS"
-                ? "bg-emerald-600 text-white shadow-lg shadow-emerald-600/25"
-                : "bg-slate-950/60 text-slate-400 hover:text-white border border-slate-800"
+                ? "bg-[#30D158] text-black"
+                : "bg-[#111318] text-[#8e8e93] hover:text-[#f5f5f7] border border-white/[0.08]"
             }`}
           >
             <Bell className="w-4 h-4" />
             <span>تنبيهات المحاضرات ورقمي</span>
             {pendingCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">
+              <span className="px-1.5 py-0.5 rounded-full bg-[#FF9F0A] text-black text-[10px] font-bold">
                 {pendingCount}
               </span>
             )}
@@ -516,17 +581,44 @@ export default function StudentAiCompanionPage() {
       {/* القسم 1: الدردشة الذكية */}
       {activeTab === "CHAT" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-slate-900/90 border border-slate-800 rounded-3xl flex flex-col h-[560px] shadow-2xl overflow-hidden">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!isDraggingImage) setIsDraggingImage(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              setIsDraggingImage(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingImage(false);
+              const file = e.dataTransfer?.files?.[0];
+              if (file && file.type.startsWith("image/")) {
+                handleImageFilePicked(file);
+              }
+            }}
+            className={`relative lg:col-span-2 bg-[#15171e] border rounded-3xl flex flex-col h-[70vh] min-h-[540px] max-h-[680px] shadow-2xl overflow-hidden transition-colors ${
+              isDraggingImage ? "border-[#0A84FF] ring-2 ring-[#0A84FF]/40" : "border-white/[0.08]"
+            }`}
+          >
+            {isDraggingImage && (
+              <div className="absolute inset-0 z-30 bg-[#0b0c10]/85 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-[#409CFF] pointer-events-none">
+                <ImagePlus className="w-10 h-10" />
+                <span className="text-sm font-bold">اترك الصورة هنا لقراءة السؤال وحله</span>
+              </div>
+            )}
+
             {/* شريط الخصوصية داخل الشات */}
-            <div className="px-4 py-3 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2 text-emerald-400">
+            <div className="px-4 py-3 bg-[#111318] border-b border-white/[0.08] flex items-center justify-between text-xs">
+              <div className="flex items-center gap-2 text-[#30D158]">
                 <ShieldCheck className="w-4 h-4" />
                 <span className="font-semibold">جلسة سرية مشفرة • خاصة بحسابك فقط</span>
               </div>
               <button
                 type="button"
                 onClick={handleClearChat}
-                className="text-[11px] text-slate-500 hover:text-red-400 flex items-center gap-1 transition-all"
+                className="text-[11px] text-[#8e8e93] hover:text-[#FF6961] flex items-center gap-1 transition-all"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>مسح السجل</span>
@@ -540,6 +632,9 @@ export default function StudentAiCompanionPage() {
                 const stickerDef = getStickerById(msg.sticker);
                 const reactionsList = [msg.aiReaction, msg.userReaction].filter(Boolean) as string[];
                 const isPickerOpen = activeReactionMsgId === msg.id;
+                const isCopied = copiedMsgId === msg.id;
+                const isSavedNote = savedNoteIds[msg.id];
+                const isSavingNote = savingNoteIds[msg.id];
 
                 return (
                   <div
@@ -547,18 +642,18 @@ export default function StudentAiCompanionPage() {
                     className={`group flex flex-col ${isUser ? "items-start" : "items-end"}`}
                   >
                     <div
-                      className={`relative max-w-[85%] rounded-2xl px-4 py-3 text-xs leading-relaxed whitespace-pre-wrap transition-all ${
+                      className={`relative max-w-[88%] rounded-2xl px-4 py-3 text-xs leading-relaxed whitespace-pre-wrap transition-all ${
                         isUser
-                          ? "bg-blue-600 text-white rounded-br-sm shadow-md shadow-blue-600/20"
-                          : "bg-slate-800/90 border border-slate-700/80 text-slate-100 rounded-bl-sm"
+                          ? "bg-[#0A84FF] text-white rounded-br-sm"
+                          : "bg-[#1d2028] border border-white/[0.08] text-[#f5f5f7] rounded-bl-sm"
                       } ${reactionsList.length > 0 ? "mb-2.5" : ""}`}
                     >
                       {!isUser && (
-                        <div className="flex items-center gap-1.5 text-[10px] text-cyan-400 font-bold mb-1.5">
+                        <div className="flex items-center gap-1.5 text-[10px] text-[#409CFF] font-bold mb-1.5">
                           <MessageCircle className="w-3.5 h-3.5" />
                           <span>بشمهندس هندكس</span>
                           {msg.channel === "WHATSAPP" && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 inline-flex items-center gap-1">
+                            <span className="px-1.5 py-0.5 rounded bg-[#30D158]/15 text-[#30D158] inline-flex items-center gap-1">
                               <span>اتبعَت لرقمك</span>
                               <span className="eng-icon-float">
                                 <Smartphone className="w-3 h-3" />
@@ -602,22 +697,54 @@ export default function StudentAiCompanionPage() {
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between gap-3 mt-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setActiveReactionMsgId(isPickerOpen ? null : msg.id)
-                          }
-                          className={`p-1 rounded-full transition-all ${
-                            isPickerOpen
-                              ? "opacity-100 bg-slate-950/50 text-amber-300"
-                              : "opacity-60 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-slate-950/40 text-white/80"
-                          }`}
-                          title="اعمل ريأكت على الرسالة"
-                        >
-                          <Smile className="w-3.5 h-3.5" />
-                        </button>
-                        <div className="text-[9px] opacity-55 font-mono text-left" dir="ltr">
+                      <div className="flex items-center justify-between gap-3 mt-2 pt-1.5 border-t border-white/[0.06]">
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveReactionMsgId(isPickerOpen ? null : msg.id)
+                            }
+                            className={`p-1 rounded-full transition-all ${
+                              isPickerOpen
+                                ? "opacity-100 bg-black/40 text-amber-300"
+                                : "opacity-65 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/30 text-white/80"
+                            }`}
+                            title="اعمل ريأكت على الرسالة"
+                          >
+                            <Smile className="w-3.5 h-3.5" />
+                          </button>
+
+                          {!isUser && msg.content && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyMessage(msg.id, msg.content)}
+                                className="p-1 rounded-full opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/30 text-white/80 transition-all inline-flex items-center gap-1 text-[10px]"
+                                title="نسخ الحل"
+                              >
+                                {isCopied ? (
+                                  <Check className="w-3.5 h-3.5 text-[#30D158]" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveReplyAsNote(msg.id, msg.content)}
+                                disabled={isSavingNote || isSavedNote}
+                                className="p-1 rounded-full opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/30 text-white/80 transition-all inline-flex items-center gap-1 text-[10px]"
+                                title={isSavedNote ? "محفوظ في ملاحظاتي" : "حفظ في ملاحظاتي الخاصة"}
+                              >
+                                {isSavedNote ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#30D158]" />
+                                ) : (
+                                  <BookmarkPlus className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                        <div className="text-[9px] opacity-60 font-mono text-left" dir="ltr">
                           {new Date(msg.createdAt).toLocaleTimeString("ar-EG", {
                             hour: "2-digit",
                             minute: "2-digit",
@@ -692,66 +819,83 @@ export default function StudentAiCompanionPage() {
               </div>
             )}
 
-            {/* اختصارات سريعة */}
-            <div className="px-3 py-2 bg-slate-950/60 border-t border-slate-800/80 flex items-center gap-1.5 overflow-x-auto">
+            {/* اختصارات المذاكرة والدردشة السريعة */}
+            <div className="px-3 py-2 bg-[#111318] border-t border-white/[0.06] flex items-center gap-1.5 overflow-x-auto">
               {[
-                { text: "عامل إيه؟", icon: null },
-                { text: "احكيلي حاجة تضحك", icon: "smile" },
+                { text: "لخّصلي أهم قوانين موادي", icon: "calc" },
+                { text: "اختبرني بـ 3 أسئلة MCQ في منهجي", icon: "spark" },
+                { text: "عايز جدول السكاشن والمحاضرات", icon: "cal" },
                 { text: "عندي محاضرات إيه؟", icon: null },
-                { text: "مخنوق ومحتاج أفصل", icon: null },
+                { text: "عامل إيه؟", icon: null },
+                { text: "مخنوق ومحتاج أفصل", icon: "smile" },
               ].map((item) => (
                 <button
                   key={item.text}
                   type="button"
+                  disabled={sending}
                   onClick={() => handleSendMessage(item.text)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 hover:text-white whitespace-nowrap border border-slate-700 transition-all inline-flex items-center gap-1"
+                  className="px-2.5 py-1 rounded-lg bg-[#1d2028] hover:bg-[#262934] disabled:opacity-50 text-[11px] text-[#d1d1d6] hover:text-white whitespace-nowrap border border-white/[0.08] transition-all inline-flex items-center gap-1.5"
                 >
+                  {item.icon === "calc" && <Calculator className="w-3 h-3 text-[#409CFF]" />}
+                  {item.icon === "spark" && <Sparkles className="w-3 h-3 text-[#FFB340]" />}
+                  {item.icon === "cal" && <Calendar className="w-3 h-3 text-[#30D158]" />}
                   <span>{item.text}</span>
-                  {item.icon === "smile" && (
-                    <span className="eng-icon-float text-amber-300">
-                      <Smile className="w-3.5 h-3.5" />
-                    </span>
-                  )}
+                  {item.icon === "smile" && <Smile className="w-3 h-3 text-[#FFB340]" />}
                 </button>
               ))}
             </div>
 
+            {/* تنبيه خطأ الإرسال أو الضغط إن وُجد */}
+            {chatError && (
+              <div className="px-3 py-2 bg-[#FF453A]/15 border-t border-[#FF453A]/30 text-[#FF6961] text-[11px] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span>{chatError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChatError(null)}
+                  className="p-0.5 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {/* معاينة الصورة المختارة قبل الإرسال */}
             {pendingImage && (
-              <div className="px-3 py-2 bg-slate-950/90 border-t border-slate-800 flex items-center justify-between gap-3">
+              <div className="px-3 py-2 bg-[#111318] border-t border-white/[0.08] flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <div className="relative">
                     <img
                       src={pendingImage}
                       alt="معاينة الصورة"
-                      className="h-14 w-14 object-cover rounded-xl border border-cyan-500/40"
+                      className="h-14 w-14 object-cover rounded-xl border border-[#0A84FF]/40"
                     />
                     <button
                       type="button"
                       onClick={() => setPendingImage(null)}
-                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center shadow"
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#FF453A] text-white flex items-center justify-center shadow"
                       title="إزالة الصورة"
                     >
                       <X className="w-3 h-3" />
                     </button>
                   </div>
-                  <div className="text-[11px] text-cyan-300 font-semibold flex items-center gap-1.5">
-                    <span className="eng-icon-glow text-cyan-400">
-                      <Camera className="w-3.5 h-3.5" />
-                    </span>
+                  <div className="text-[11px] text-[#409CFF] font-semibold flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5" />
                     <span>صورة السؤال جاهزة للإرسال — اكتب سؤالك أو ابعتها مباشرة!</span>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* حقل الإرسال + زر الاستيكرز + زر رفع صورة */}
+            {/* حقل الإرسال متعدد الأسطر + زر الاستيكرز + زر رفع صورة */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 handleSendMessage();
               }}
-              className="p-3 bg-slate-950 border-t border-slate-800 flex items-center gap-2"
+              className="p-3 bg-[#111318] border-t border-white/[0.08] flex items-end gap-2"
             >
               <input
                 ref={fileInputRef}
@@ -767,12 +911,12 @@ export default function StudentAiCompanionPage() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className={`p-2.5 rounded-xl border transition-all ${
+                className={`p-2.5 rounded-xl border transition-all flex-shrink-0 ${
                   pendingImage
-                    ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-300"
-                    : "bg-slate-900 border-slate-800 text-slate-400 hover:text-cyan-300"
+                    ? "bg-[#0A84FF]/20 border-[#0A84FF]/50 text-[#409CFF]"
+                    : "bg-[#1d2028] border-white/[0.08] text-[#8e8e93] hover:text-[#409CFF]"
                 }`}
-                title="رفع صورة سؤال"
+                title="رفع أو سحب صورة سؤال"
               >
                 <ImagePlus className="w-4 h-4" />
               </button>
@@ -782,19 +926,30 @@ export default function StudentAiCompanionPage() {
                   playCyberClick();
                   setShowStickers((prev) => !prev);
                 }}
-                className={`p-2.5 rounded-xl border transition-all ${
+                className={`p-2.5 rounded-xl border transition-all flex-shrink-0 ${
                   showStickers
-                    ? "bg-amber-500/20 border-amber-500/50 text-amber-300"
-                    : "bg-slate-900 border-slate-800 text-slate-400 hover:text-amber-300"
+                    ? "bg-[#FF9F0A]/20 border-[#FF9F0A]/50 text-[#FFB340]"
+                    : "bg-[#1d2028] border-white/[0.08] text-[#8e8e93] hover:text-[#FFB340]"
                 }`}
                 title="إرسال استيكر"
               >
                 <Sticker className="w-4 h-4" />
               </button>
-              <input
-                type="text"
+              <textarea
+                ref={composerRef}
+                rows={1}
                 value={inputMsg}
-                onChange={(e) => setInputMsg(e.target.value)}
+                onChange={(e) => {
+                  setInputMsg(e.target.value);
+                  e.target.style.height = "auto";
+                  e.target.style.height = Math.min(e.target.scrollHeight, 130) + "px";
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSendMessage();
+                  }
+                }}
                 onPaste={(e) => {
                   const items = e.clipboardData?.items;
                   if (!items) return;
@@ -809,14 +964,14 @@ export default function StudentAiCompanionPage() {
                 placeholder={
                   pendingImage
                     ? "اكتب ملاحظة مع الصورة أو اضغط إرسال..."
-                    : "اكتب رسالة لصاحبك، الصق/ارفع صورة سؤال، أو ابعت استيكر..."
+                    : "اكتب أو الصق سؤالك (مسألة، MCQ، كود، أو صورة) — Enter للإرسال"
                 }
-                className="flex-1 py-2.5 px-3.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                className="flex-1 py-2.5 px-3.5 bg-[#1d2028] border border-white/[0.08] rounded-xl text-xs text-[#f5f5f7] placeholder-[#8e8e93] focus:outline-none focus:border-[#0A84FF] resize-none leading-relaxed max-h-32 overflow-y-auto"
               />
               <button
                 type="submit"
                 disabled={sending || (!inputMsg.trim() && !pendingImage)}
-                className="p-2.5 px-4 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
+                className="p-2.5 px-4 bg-[#0A84FF] hover:bg-[#2E96FF] disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all flex-shrink-0"
               >
                 <Send className="w-4 h-4" />
                 <span className="hidden sm:inline">إرسال</span>

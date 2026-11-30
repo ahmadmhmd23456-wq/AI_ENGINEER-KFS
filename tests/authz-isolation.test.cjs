@@ -1125,6 +1125,8 @@ test("AI Companion academic solver mode detects engineering questions and safely
 
   assert.equal(aiCompanion.isAcademicQuestionMessage("عامل إيه يا هندكس", false), false);
   assert.equal(aiCompanion.isAcademicQuestionMessage("صباح الفل", false), false);
+  assert.equal(aiCompanion.isAcademicQuestionMessage("لخّصلي أهم قوانين موادي", false), true);
+  assert.equal(aiCompanion.isAcademicQuestionMessage("اختبرني بـ 3 أسئلة MCQ في منهجي", false), true);
   assert.equal(aiCompanion.isAcademicQuestionMessage("", true), true);
   assert.equal(
     aiCompanion.isAcademicQuestionMessage("احسب قيمة التيار في مقاومة 3 أوم على التوازي مع 6 أوم", false),
