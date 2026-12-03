@@ -529,6 +529,11 @@ const prismaMock = {
           (!where?.subjectId || q.subjectId === where.subjectId) &&
           (!where?.id?.in || where.id.in.includes(q.id))
       ),
+    create: async ({ data }) => {
+      const item = { id: `q_gen_${questionsBank.length + 1}`, ...data };
+      questionsBank.push(item);
+      return item;
+    },
   },
   platformSetting: {
     findUnique: async ({ where }) =>
@@ -1248,4 +1253,88 @@ test("AI key parser deduplicates multi-keys and summary mode requires auth & ski
   mockSession = null;
   const unauthRes = await studentAiRoute.GET(makeReq("/api/student/ai-companion?mode=summary"));
   assert.equal(unauthRes.status, 401);
+});
+
+test("Full PDF splitter chunks multi-page PDFs safely and bank import deduplicates questions", async () => {
+  const { PDFDocument } = require("pdf-lib");
+  const { splitPdfForUpload } = require("@/lib/pdf-client-splitter");
+
+  // 1. Build a synthetic 15-page PDF in memory and verify automatic chunking (10 + 5 pages)
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < 15; i++) doc.addPage();
+  const pdfBytes = await doc.save();
+  const fakeFile = new File([new Uint8Array(pdfBytes)], "full-course-bank.pdf", {
+    type: "application/pdf",
+  });
+
+  const splitResult = await splitPdfForUpload(fakeFile, {
+    maxBytesPerChunk: 3_400_000,
+    maxPagesPerChunk: 10,
+  });
+  assert.equal(splitResult.totalPages, 15);
+  assert.equal(splitResult.chunks.length, 2);
+  assert.equal(splitResult.chunks[0].startPage, 1);
+  assert.equal(splitResult.chunks[0].endPage, 10);
+  assert.equal(splitResult.chunks[1].startPage, 11);
+  assert.equal(splitResult.chunks[1].endPage, 15);
+
+  // 2. Bank import (examId omitted) extracts and deduplicates repeated questions across chunks
+  mockSession = {
+    user: {
+      id: "admin_real",
+      email: "ahmadmhmd23456@gmail.com",
+      role: "ADMIN",
+      status: "ACTIVE",
+    },
+  };
+  const origExtract = examPdfLib.extractQuestionsFromPdfWithAi;
+  examPdfLib.extractQuestionsFromPdfWithAi = async () => ({
+    ok: true,
+    model: "gemini-3.6-flash",
+    questions: [
+      {
+        text: "سؤال معماري 1", // Already exists in questionsBank for subj_owned
+        type: "MCQ",
+        options: [
+          { id: "A", text: "خطأ" },
+          { id: "B", text: "صواب" },
+        ],
+        correctAnswer: "B",
+        points: 2,
+      },
+      {
+        text: "ما هي وحدة قياس المقاومة الكهربائية؟",
+        type: "MCQ",
+        options: [
+          { id: "A", text: "أوم" },
+          { id: "B", text: "فولت" },
+        ],
+        correctAnswer: "A",
+        points: 2,
+      },
+    ],
+  });
+
+  try {
+    const fd = new FormData();
+    fd.append("file", fakeFile);
+    fd.append("subjectId", "subj_owned");
+    fd.append("extractMode", "ALL");
+    fd.append("questionPoints", "2");
+
+    const req = new NextRequest(new URL("/api/admin/exams/pdf-questions", "http://127.0.0.1:3000"), {
+      method: "POST",
+      headers: { "x-forwarded-for": "10.10.0.1" },
+      body: fd,
+    });
+
+    const res = await adminExamPdfRoute.POST(req);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.createdCount, 1);
+    assert.equal(json.reusedCount, 1);
+    assert.equal(json.extractedCount, 2);
+  } finally {
+    examPdfLib.extractQuestionsFromPdfWithAi = origExtract;
+  }
 });

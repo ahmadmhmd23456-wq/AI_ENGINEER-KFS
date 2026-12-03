@@ -19,8 +19,10 @@ import {
   Sparkles,
   RefreshCw,
   Lightbulb,
+  Trash2,
 } from "lucide-react";
 import LatexRenderer from "@/components/common/LatexRenderer";
+import { splitPdfForUpload } from "@/lib/pdf-client-splitter";
 
 export default function AdminExamsPage() {
   const [exams, setExams] = useState<any[]>([]);
@@ -46,16 +48,28 @@ export default function AdminExamsPage() {
   });
   const [examQuestionSource, setExamQuestionSource] = useState<"PDF" | "BANK">("PDF");
   const [examPdfFile, setExamPdfFile] = useState<File | null>(null);
-  const [examPdfPoolCount, setExamPdfPoolCount] = useState("10");
+  const [examPdfExtractMode, setExamPdfExtractMode] = useState<"ALL" | "COUNT">("ALL");
+  const [examPdfPoolCount, setExamPdfPoolCount] = useState("20");
   const [isSubmittingExam, setIsSubmittingExam] = useState(false);
 
   // مودال رفع PDF لامتحان قائم
   const [pdfUploadExam, setPdfUploadExam] = useState<any | null>(null);
   const [standalonePdfFile, setStandalonePdfFile] = useState<File | null>(null);
-  const [standalonePdfCount, setStandalonePdfCount] = useState("15");
+  const [standalonePdfExtractMode, setStandalonePdfExtractMode] = useState<"ALL" | "COUNT">("ALL");
+  const [standalonePdfCount, setStandalonePdfCount] = useState("20");
   const [standalonePdfMode, setStandalonePdfMode] = useState<"REPLACE" | "APPEND">("REPLACE");
   const [isUploadingStandalonePdf, setIsUploadingStandalonePdf] = useState(false);
   const [pdfFeedbackMessage, setPdfFeedbackMessage] = useState<string | null>(null);
+  const [pdfProgressText, setPdfProgressText] = useState<string | null>(null);
+
+  // مودال استيراد PDF كامل لبنك الأسئلة مباشرة
+  const [isBankPdfModalOpen, setIsBankPdfModalOpen] = useState(false);
+  const [bankPdfSubjectId, setBankPdfSubjectId] = useState("");
+  const [bankPdfFile, setBankPdfFile] = useState<File | null>(null);
+  const [bankPdfExtractMode, setBankPdfExtractMode] = useState<"ALL" | "COUNT">("ALL");
+  const [bankPdfCount, setBankPdfCount] = useState("30");
+  const [bankPdfPoints, setBankPdfPoints] = useState("1");
+  const [isUploadingBankPdf, setIsUploadingBankPdf] = useState(false);
 
   // مودال إضافة سؤال
   const [isQuestionModalOpen, setIsQuestionModalOpen] = useState(false);
@@ -88,6 +102,7 @@ export default function AdminExamsPage() {
         if (data.subjects?.length > 0 && !examForm.subjectId) {
           setExamForm((prev) => ({ ...prev, subjectId: data.subjects[0].id }));
           setQuestionForm((prev) => ({ ...prev, subjectId: data.subjects[0].id }));
+          setBankPdfSubjectId((prev) => prev || data.subjects[0].id);
         }
         setLoading(false);
       })
@@ -101,34 +116,125 @@ export default function AdminExamsPage() {
   const uploadPdfForExam = async (params: {
     file: File;
     subjectId: string;
-    examId: string;
+    examId?: string;
     questionCount: number;
+    questionPoints?: number;
     mode?: "REPLACE" | "APPEND";
+    extractMode?: "ALL" | "COUNT";
   }) => {
-    if (params.file.size > 4.4 * 1024 * 1024) {
-      throw new Error(
-        "حجم ملف PDF يتجاوز 4.4 ميجابايت (الحد الأقصى للرفع المباشر). يرجى ضغط الملف أو تقليل صفحاته."
-      );
-    }
-    const fd = new FormData();
-    fd.append("file", params.file);
-    fd.append("subjectId", params.subjectId);
-    fd.append("examId", params.examId);
-    fd.append("questionCount", String(params.questionCount));
-    fd.append("mode", params.mode || "REPLACE");
+    setPdfProgressText("جاري قراءة صفحات ملف PDF وتجهيزها...");
+    const { totalPages, chunks } = await splitPdfForUpload(params.file);
+    const extractMode = params.extractMode || "COUNT";
 
-    const pdfRes = await fetch("/api/admin/exams/pdf-questions", {
-      method: "POST",
-      body: fd,
-    });
-    if (pdfRes.status === 413) {
-      throw new Error("حجم ملف PDF كبير جداً للرفع المباشر على الخادم. يرجى ضغط الملف.");
+    let totalExtracted = 0;
+    let totalCreated = 0;
+    let lastPool = null;
+    let lastErrorMessage = "";
+
+    for (let i = 0; i < chunks.length; i++) {
+      const chunk = chunks[i];
+      const chunkMode = i === 0 ? params.mode || "REPLACE" : "APPEND";
+      const targetForChunk =
+        extractMode === "ALL"
+          ? 40
+          : Math.max(2, Math.ceil(params.questionCount / chunks.length));
+
+      setPdfProgressText(
+        chunks.length > 1
+          ? `جاري تحليل الجزء ${i + 1} من ${chunks.length} (صفحات ${chunk.startPage}–${chunk.endPage} من ${totalPages}) — تم استخراج ${totalExtracted} سؤال حتى الآن...`
+          : `جاري تحليل ملف PDF (${totalPages} صفحة) واستخراج الأسئلة بالذكاء الاصطناعي...`
+      );
+
+      const fd = new FormData();
+      fd.append("file", chunk.file);
+      fd.append("subjectId", params.subjectId);
+      if (params.examId) fd.append("examId", params.examId);
+      fd.append("questionCount", String(targetForChunk));
+      if (params.questionPoints) fd.append("questionPoints", String(params.questionPoints));
+      fd.append("mode", chunkMode);
+      fd.append("extractMode", extractMode);
+
+      const pdfRes = await fetch("/api/admin/exams/pdf-questions", {
+        method: "POST",
+        body: fd,
+      });
+      if (pdfRes.status === 413) {
+        throw new Error("حجم جزء من ملف PDF تجاوز الحد المسموح للخادم.");
+      }
+      const pdfJson = await pdfRes.json().catch(() => ({}));
+      if (!pdfRes.ok) {
+        const msg = String(pdfJson.error || "فشل استخراج الأسئلة من ملف PDF");
+        // في الملفات الكاملة متعددة الأجزاء: إذا لم يحتوِ جزء غلاف/فهرس على أسئلة نكمل لباقي الصفحات
+        if (chunks.length > 1 && msg.includes("لم يتمكن الذكاء الاصطناعي من استخراج أسئلة صالحة")) {
+          lastErrorMessage = msg;
+          continue;
+        }
+        throw new Error(msg);
+      }
+
+      totalExtracted += Number(pdfJson.extractedCount || 0);
+      totalCreated += Number(pdfJson.createdCount ?? pdfJson.extractedCount ?? 0);
+      if (pdfJson.pool) lastPool = pdfJson.pool;
     }
-    const pdfJson = await pdfRes.json().catch(() => ({}));
-    if (!pdfRes.ok) {
-      throw new Error(pdfJson.error || "فشل استخراج الأسئلة من ملف PDF");
+
+    setPdfProgressText(null);
+    if (totalExtracted === 0) {
+      throw new Error(lastErrorMessage || "لم يتم العثور على أسئلة صالحة داخل هذا الملف.");
     }
-    return pdfJson;
+
+    return {
+      success: true,
+      extractedCount: lastPool?.extractedCount || totalExtracted,
+      createdCount: totalCreated,
+      totalPages,
+      chunksCount: chunks.length,
+      message: `تم تحليل الملف بالكامل (${totalPages} صفحة${
+        chunks.length > 1 ? ` في ${chunks.length} أجزاء` : ""
+      }) واستخراج ${totalExtracted} سؤالاً بنجاح (أُضيف ${totalCreated} سؤالاً جديداً للبنك)!`,
+    };
+  };
+
+  const handleBankPdfUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bankPdfSubjectId || !bankPdfFile) return;
+    setIsUploadingBankPdf(true);
+    setPdfFeedbackMessage(null);
+    try {
+      const out = await uploadPdfForExam({
+        file: bankPdfFile,
+        subjectId: bankPdfSubjectId,
+        questionCount: parseInt(bankPdfCount, 10) || 30,
+        questionPoints: parseFloat(bankPdfPoints) || 1,
+        mode: "APPEND",
+        extractMode: bankPdfExtractMode,
+      });
+      setPdfFeedbackMessage(out.message);
+      setBankPdfFile(null);
+      setIsBankPdfModalOpen(false);
+      setActiveTab("BANK");
+      fetchExamsData();
+    } catch (err: any) {
+      setPdfProgressText(null);
+      alert(err?.message || "فشل استيراد ملف PDF إلى بنك الأسئلة");
+    } finally {
+      setIsUploadingBankPdf(false);
+    }
+  };
+
+  const handleDeleteQuestion = async (questionId: string) => {
+    if (!confirm("هل تريد حذف هذا السؤال من بنك الأسئلة؟")) return;
+    try {
+      const res = await fetch(`/api/admin/questions?id=${encodeURIComponent(questionId)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setQuestions((prev) => prev.filter((q) => q.id !== questionId));
+      } else {
+        alert("تعذر حذف السؤال");
+      }
+    } catch {
+      alert("حدث خطأ بالاتصال");
+    }
   };
 
   const handleCreateExam = async (e: React.FormEvent) => {
@@ -164,9 +270,11 @@ export default function AdminExamsPage() {
             examId: created.exam.id,
             questionCount: count,
             mode: "REPLACE",
+            extractMode: examPdfExtractMode,
           });
           setPdfFeedbackMessage(pdfOut.message || `تم إنشاء الامتحان واستخراج ${pdfOut.extractedCount} سؤالاً من ملف PDF بنجاح.`);
         } catch (pdfErr: any) {
+          setPdfProgressText(null);
           alert(`تم إنشاء الامتحان بنجاح، لكن تعذر استخراج الأسئلة من PDF: ${pdfErr?.message || ""}`);
         }
       }
@@ -195,12 +303,14 @@ export default function AdminExamsPage() {
         examId: pdfUploadExam.id,
         questionCount: count,
         mode: standalonePdfMode,
+        extractMode: standalonePdfExtractMode,
       });
       setPdfFeedbackMessage(out.message || `تم استخراج ${out.extractedCount} سؤالاً من ملف PDF بنجاح!`);
       setStandalonePdfFile(null);
       setPdfUploadExam(null);
       fetchExamsData();
     } catch (err: any) {
+      setPdfProgressText(null);
       alert(err?.message || "فشل رفع وتحليل ملف PDF");
     } finally {
       setIsUploadingStandalonePdf(false);
@@ -253,7 +363,19 @@ export default function AdminExamsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setBankPdfFile(null);
+              setIsBankPdfModalOpen(true);
+            }}
+            className="px-3.5 py-2.5 bg-emerald-600/15 hover:bg-emerald-600 border border-emerald-500/35 text-emerald-300 hover:text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
+          >
+            <UploadCloud className="w-4 h-4" />
+            <span>استيراد PDF كامل للبنك</span>
+          </button>
+
           <button
             onClick={() => setIsQuestionModalOpen(true)}
             className="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all"
@@ -437,16 +559,58 @@ export default function AdminExamsPage() {
       {/* قسم 2: بنك الأسئلة */}
       {activeTab === "BANK" && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {questions.map((q, idx) => (
-              <div
-                key={q.id}
-                className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3"
-              >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-blue-400 font-bold">سؤال #{idx + 1} ({q.subject?.name})</span>
-                  <span className="font-mono text-slate-400">الدرجة: {q.points}</span>
-                </div>
+          <div className="bg-emerald-950/20 border border-emerald-500/25 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs space-y-0.5">
+              <div className="font-bold text-emerald-300 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4" />
+                <span>استيراد ملف PDF كامل إلى بنك أسئلة المادة</span>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                ارفع كتاباً أو ملزمة أو بنك أسئلة PDF بأي حجم؛ سيتم تقسيمه تلقائياً صفحةً بصفحة وإضافة أسئلته للبنك لتسحب منه الامتحانات عشوائياً.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setBankPdfFile(null);
+                setIsBankPdfModalOpen(true);
+              }}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 flex-shrink-0"
+            >
+              <UploadCloud className="w-4 h-4" />
+              <span>رفع PDF كامل الآن</span>
+            </button>
+          </div>
+
+          {questions.length === 0 ? (
+            <div className="bg-slate-900/70 border border-slate-800 rounded-3xl p-10 text-center space-y-2">
+              <FileQuestion className="w-10 h-10 text-slate-500 mx-auto" />
+              <div className="text-sm font-bold text-white">بنك الأسئلة فارغ حالياً</div>
+              <p className="text-xs text-slate-400">
+                اضغط "رفع PDF كامل الآن" لاستخراج الأسئلة تلقائياً من ملف PDF أو أضف أسئلة يدوياً.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {questions.map((q, idx) => (
+                <div
+                  key={q.id}
+                  className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="text-blue-400 font-bold">سؤال #{idx + 1} ({q.subject?.name})</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-slate-400">الدرجة: {q.points}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteQuestion(q.id)}
+                        className="p-1 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                        title="حذف السؤال"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
 
                 <div className="text-sm font-bold text-white leading-relaxed">
                   <LatexRenderer content={q.text} />
@@ -484,7 +648,8 @@ export default function AdminExamsPage() {
                 )}
               </div>
             ))}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -708,30 +873,66 @@ export default function AdminExamsPage() {
                         const file = e.target.files?.[0] || null;
                         setExamPdfFile(file);
                         const qSelect = Math.max(parseInt(examForm.questionsToSelect, 10) || 5, 5);
-                        setExamPdfPoolCount(String(Math.min(Math.max(qSelect * 2, 10), 40)));
+                        setExamPdfPoolCount(String(Math.max(qSelect * 2, 15)));
                       }}
                       className="w-full text-[11px] text-slate-300 file:ml-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-emerald-600/20 file:text-emerald-300 file:font-bold hover:file:bg-emerald-600/30 cursor-pointer bg-slate-950/70 border border-emerald-500/20 rounded-xl p-2"
                     />
 
                     {examPdfFile && (
-                      <div className="flex items-center justify-between gap-3 pt-1">
-                        <div className="text-[11px] text-slate-300">
-                          إجمالي الأسئلة المستخرجة من الـ PDF (يُسحب منها{" "}
-                          <span className="font-mono font-bold text-white">{examForm.questionsToSelect}</span> عشوائياً):
+                      <div className="space-y-2 pt-1">
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setExamPdfExtractMode("ALL")}
+                            className={`p-2 rounded-xl border font-semibold ${
+                              examPdfExtractMode === "ALL"
+                                ? "bg-emerald-600/25 border-emerald-500 text-emerald-200"
+                                : "bg-slate-950 border-slate-800 text-slate-400"
+                            }`}
+                          >
+                            استخراج جميع الأسئلة بالـ PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExamPdfExtractMode("COUNT")}
+                            className={`p-2 rounded-xl border font-semibold ${
+                              examPdfExtractMode === "COUNT"
+                                ? "bg-emerald-600/25 border-emerald-500 text-emerald-200"
+                                : "bg-slate-950 border-slate-800 text-slate-400"
+                            }`}
+                          >
+                            استخراج عدد محدد
+                          </button>
                         </div>
-                        <input
-                          type="number"
-                          min={Math.max(Number(examForm.questionsToSelect || 1), 1)}
-                          max={40}
-                          value={examPdfPoolCount}
-                          onChange={(e) => setExamPdfPoolCount(e.target.value)}
-                          className="w-20 p-1.5 bg-slate-950 border border-emerald-500/40 rounded-lg font-mono text-white text-center"
-                        />
+
+                        {examPdfExtractMode === "COUNT" && (
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="text-[11px] text-slate-300">
+                              إجمالي الأسئلة المستخرجة من الـ PDF (يُسحب منها{" "}
+                              <span className="font-mono font-bold text-white">{examForm.questionsToSelect}</span> عشوائياً):
+                            </div>
+                            <input
+                              type="number"
+                              min={Math.max(Number(examForm.questionsToSelect || 1), 1)}
+                              max={200}
+                              value={examPdfPoolCount}
+                              onChange={(e) => setExamPdfPoolCount(e.target.value)}
+                              className="w-20 p-1.5 bg-slate-950 border border-emerald-500/40 rounded-lg font-mono text-white text-center"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {pdfProgressText && (
+                      <div className="p-2 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-300 text-[11px] flex items-center gap-2">
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
+                        <span>{pdfProgressText}</span>
                       </div>
                     )}
 
                     <p className="text-[10px] text-slate-400">
-                      حد أقصى 4.4 ميجابايت؛ سيتم استخراج الأسئلة من ملف الـ PDF وتوزيع الدرجات تلقائياً حسب إعداداتك وسحب الأسئلة عشوائياً لكل طالب.
+                      يدعم ملفات PDF الكاملة بأي حجم أو عدد صفحات (يُقسَّم تلقائياً وتُستخرج الأسئلة مع توزيع الدرجات وسحب عشوائي لكل طالب).
                     </p>
                   </div>
                 )}
@@ -788,7 +989,7 @@ export default function AdminExamsPage() {
 
             <form onSubmit={handleStandalonePdfUpload} className="space-y-4 text-xs">
               <div>
-                <label className="block text-slate-300 font-medium mb-1.5">اختر ملف PDF للمادة:</label>
+                <label className="block text-slate-300 font-medium mb-1.5">اختر ملف PDF الكامل للمادة:</label>
                 <input
                   type="file"
                   required
@@ -798,19 +999,46 @@ export default function AdminExamsPage() {
                 />
               </div>
 
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStandalonePdfExtractMode("ALL")}
+                  className={`p-2 rounded-xl border text-[11px] font-semibold ${
+                    standalonePdfExtractMode === "ALL"
+                      ? "bg-emerald-600/20 border-emerald-500 text-emerald-200"
+                      : "bg-slate-950 border-slate-800 text-slate-400"
+                  }`}
+                >
+                  استخراج كل الأسئلة بالـ PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStandalonePdfExtractMode("COUNT")}
+                  className={`p-2 rounded-xl border text-[11px] font-semibold ${
+                    standalonePdfExtractMode === "COUNT"
+                      ? "bg-emerald-600/20 border-emerald-500 text-emerald-200"
+                      : "bg-slate-950 border-slate-800 text-slate-400"
+                  }`}
+                >
+                  استخراج عدد محدد
+                </button>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-300 font-medium mb-1">عدد الأسئلة المستخرجة:</label>
-                  <input
-                    type="number"
-                    min={Math.max(Number(pdfUploadExam.questionsToSelect || 1), 1)}
-                    max={40}
-                    value={standalonePdfCount}
-                    onChange={(e) => setStandalonePdfCount(e.target.value)}
-                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl font-mono text-white"
-                  />
-                </div>
-                <div>
+                {standalonePdfExtractMode === "COUNT" && (
+                  <div>
+                    <label className="block text-slate-300 font-medium mb-1">عدد الأسئلة المستخرجة:</label>
+                    <input
+                      type="number"
+                      min={Math.max(Number(pdfUploadExam.questionsToSelect || 1), 1)}
+                      max={200}
+                      value={standalonePdfCount}
+                      onChange={(e) => setStandalonePdfCount(e.target.value)}
+                      className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl font-mono text-white"
+                    />
+                  </div>
+                )}
+                <div className={standalonePdfExtractMode === "ALL" ? "col-span-2" : ""}>
                   <label className="block text-slate-300 font-medium mb-1">وضع الاستيراد:</label>
                   <select
                     value={standalonePdfMode}
@@ -822,6 +1050,13 @@ export default function AdminExamsPage() {
                   </select>
                 </div>
               </div>
+
+              {pdfProgressText && (
+                <div className="p-2.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-300 text-[11px] flex items-center gap-2">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
+                  <span>{pdfProgressText}</span>
+                </div>
+              )}
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
@@ -839,6 +1074,141 @@ export default function AdminExamsPage() {
                 >
                   {isUploadingStandalonePdf && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
                   <span>{isUploadingStandalonePdf ? "جاري قراءة الـ PDF واستخراج الأسئلة..." : "استخراج الأسئلة وربطها"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* مودال استيراد PDF كامل لبنك أسئلة المادة */}
+      {isBankPdfModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative">
+            <button
+              type="button"
+              disabled={isUploadingBankPdf}
+              onClick={() => setIsBankPdfModalOpen(false)}
+              className="absolute top-5 left-5 text-slate-400 hover:text-white disabled:opacity-50"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <h3 className="text-base font-bold text-white mb-1 flex items-center gap-2">
+              <UploadCloud className="w-5 h-5 text-emerald-400" />
+              <span>استيراد ملف PDF كامل لبنك الأسئلة</span>
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">
+              يقرأ الذكاء الاصطناعي كل صفحات الملف (بتقسيم تلقائي مهما كان حجم الملف كبير) ويضيف جميع الأسئلة لبنك المادة.
+            </p>
+
+            <form onSubmit={handleBankPdfUpload} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-slate-300 font-medium mb-1">المادة الدراسية:</label>
+                <select
+                  value={bankPdfSubjectId}
+                  onChange={(e) => setBankPdfSubjectId(e.target.value)}
+                  className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white"
+                >
+                  {subjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-medium mb-1.5">اختر ملف PDF الكامل (محاضرة / بنك أسئلة / كتاب):</label>
+                <input
+                  type="file"
+                  required
+                  accept="application/pdf,.pdf"
+                  onChange={(e) => setBankPdfFile(e.target.files?.[0] || null)}
+                  className="w-full text-[11px] text-slate-300 file:ml-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:bg-emerald-600/20 file:text-emerald-300 file:font-bold hover:file:bg-emerald-600/30 cursor-pointer bg-slate-950 border border-slate-800 rounded-xl p-2"
+                />
+                {bankPdfFile && (
+                  <div className="text-[10px] text-emerald-300 mt-1 font-mono">
+                    {bankPdfFile.name} ({(bankPdfFile.size / (1024 * 1024)).toFixed(2)} MB)
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBankPdfExtractMode("ALL")}
+                  className={`p-2 rounded-xl border text-[11px] font-semibold ${
+                    bankPdfExtractMode === "ALL"
+                      ? "bg-emerald-600/20 border-emerald-500 text-emerald-200"
+                      : "bg-slate-950 border-slate-800 text-slate-400"
+                  }`}
+                >
+                  استخراج كل الأسئلة بالـ PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBankPdfExtractMode("COUNT")}
+                  className={`p-2 rounded-xl border text-[11px] font-semibold ${
+                    bankPdfExtractMode === "COUNT"
+                      ? "bg-emerald-600/20 border-emerald-500 text-emerald-200"
+                      : "bg-slate-950 border-slate-800 text-slate-400"
+                  }`}
+                >
+                  استخراج عدد محدد
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                {bankPdfExtractMode === "COUNT" && (
+                  <div>
+                    <label className="block text-slate-300 font-medium mb-1">العدد المطلوب تقريباً:</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={300}
+                      value={bankPdfCount}
+                      onChange={(e) => setBankPdfCount(e.target.value)}
+                      className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl font-mono text-white"
+                    />
+                  </div>
+                )}
+                <div className={bankPdfExtractMode === "ALL" ? "col-span-2" : ""}>
+                  <label className="block text-slate-300 font-medium mb-1">درجة كل سؤال في البنك:</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    value={bankPdfPoints}
+                    onChange={(e) => setBankPdfPoints(e.target.value)}
+                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl font-mono text-white"
+                  />
+                </div>
+              </div>
+
+              {pdfProgressText && (
+                <div className="p-2.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-300 text-[11px] flex items-center gap-2">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
+                  <span>{pdfProgressText}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={isUploadingBankPdf}
+                  onClick={() => setIsBankPdfModalOpen(false)}
+                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-medium disabled:opacity-50"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={isUploadingBankPdf || !bankPdfFile || !bankPdfSubjectId}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold flex items-center gap-2 disabled:opacity-50"
+                >
+                  {isUploadingBankPdf && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isUploadingBankPdf ? "جاري الاستيراد..." : "تحليل الملف وإضافة الأسئلة"}</span>
                 </button>
               </div>
             </form>

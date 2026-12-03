@@ -65,3 +65,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "فشل حفظ السؤال" }, { status: 500 });
   }
 }
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const { error } = await requireAdmin();
+    if (error) return error;
+
+    const { searchParams } = new URL(req.url);
+    const questionId = searchParams.get("id")?.trim();
+    const subjectId = searchParams.get("subjectId")?.trim();
+
+    if (questionId) {
+      await prisma.question.delete({ where: { id: questionId } });
+      return NextResponse.json({ success: true, message: "تم حذف السؤال من البنك." });
+    }
+
+    if (subjectId) {
+      const del = await prisma.question.deleteMany({ where: { subjectId } });
+      return NextResponse.json({
+        success: true,
+        deletedCount: del.count,
+        message: `تم مسح ${del.count} سؤالاً من بنك المادة.`,
+      });
+    }
+
+    return NextResponse.json({ error: "حدد معرف السؤال أو المادة" }, { status: 400 });
+  } catch (error) {
+    console.error("Questions DELETE Error:", error);
+    return NextResponse.json({ error: "فشل حذف السؤال" }, { status: 500 });
+  }
+}

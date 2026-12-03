@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     const rateRes = consumeRateLimit({
       bucket: "admin_exam_pdf_extract",
       key: `${adminUser.id}:${ipAddress}`,
-      maxRequests: 12,
+      maxRequests: 80,
       windowMs: 15 * 60 * 1000,
     });
     if (!rateRes.allowed) {
@@ -36,7 +36,10 @@ export async function POST(req: NextRequest) {
     const subjectId = String(formData.get("subjectId") || "").trim();
     const examId = String(formData.get("examId") || "").trim();
     const mode = String(formData.get("mode") || "REPLACE").toUpperCase() === "APPEND" ? "APPEND" : "REPLACE";
+    const extractMode =
+      String(formData.get("extractMode") || "COUNT").toUpperCase() === "ALL" ? "ALL" : "COUNT";
     const requestedCountRaw = parseInt(String(formData.get("questionCount") || ""), 10);
+    const questionPointsOverride = parseFloat(String(formData.get("questionPoints") || ""));
 
     if (!(fileEntry instanceof File)) {
       return NextResponse.json(
@@ -88,16 +91,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const minNeededForExam = targetExam ? Math.max(targetExam.questionsToSelect, 5) : 10;
     const questionCount = Number.isFinite(requestedCountRaw)
-      ? Math.min(Math.max(requestedCountRaw, minNeededForExam), 40)
+      ? Math.min(Math.max(requestedCountRaw, 1), 60)
       : targetExam
-      ? Math.min(Math.max(targetExam.questionsToSelect * 2, 10), 30)
-      : 15;
+      ? Math.min(Math.max(targetExam.questionsToSelect * 2, 10), 40)
+      : 20;
 
     // حساب درجة السؤال تلقائياً لتتطابق مع إجمالي درجات الامتحان وعدد أسئلته المسحوبة
     const questionPoints = targetExam
       ? Number((Number(targetExam.totalMarks) / Math.max(1, targetExam.questionsToSelect)).toFixed(2))
+      : Number.isFinite(questionPointsOverride) && questionPointsOverride > 0
+      ? questionPointsOverride
       : 1;
 
     const extracted = await extractQuestionsFromPdfWithAi({
@@ -105,6 +109,7 @@ export async function POST(req: NextRequest) {
       subjectName: subject.name,
       questionCount,
       questionPoints,
+      extractMode,
     });
 
     if (!extracted.ok) {
@@ -114,23 +119,54 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const createdQuestions = await prisma.$transaction(
-      extracted.questions.map((q) =>
-        prisma.question.create({
-          data: {
-            subjectId: subject.id,
-            type: q.type,
-            text: q.text,
-            options: q.options,
-            correctAnswer: q.correctAnswer,
-            points: q.points,
-            explanation: q.explanation,
-          },
-        })
-      )
-    );
+    // منع تكرار الأسئلة المتطابقة في نفس المادة أو داخل نفس الدفعة
+    const normalizeQuestionKey = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+    const existingSubjectQuestions = await prisma.question.findMany({
+      where: { subjectId: subject.id },
+      select: { id: true, text: true },
+    });
+    const existingByText = new Map<string, string>();
+    for (const eq of existingSubjectQuestions) {
+      if (eq?.text) {
+        existingByText.set(normalizeQuestionKey(eq.text), eq.id);
+      }
+    }
 
-    const newIds = createdQuestions.map((q) => q.id);
+    const toCreate: typeof extracted.questions = [];
+    const reusedIds: string[] = [];
+    const seenBatch = new Set<string>();
+    for (const q of extracted.questions) {
+      const key = normalizeQuestionKey(q.text);
+      if (seenBatch.has(key)) continue;
+      seenBatch.add(key);
+      const existingId = existingByText.get(key);
+      if (existingId) {
+        reusedIds.push(existingId);
+      } else {
+        toCreate.push(q);
+      }
+    }
+
+    const createdQuestions =
+      toCreate.length > 0
+        ? await prisma.$transaction(
+            toCreate.map((q) =>
+              prisma.question.create({
+                data: {
+                  subjectId: subject.id,
+                  type: q.type,
+                  text: q.text,
+                  options: q.options,
+                  correctAnswer: q.correctAnswer,
+                  points: q.points,
+                  explanation: q.explanation,
+                },
+              })
+            )
+          )
+        : [];
+
+    const newIds = [...createdQuestions.map((q) => q.id), ...reusedIds];
     const cleanFileName = (fileEntry.name || "exam-source.pdf").replace(/[<>]/g, "").slice(0, 120);
 
     let updatedPool = null;
@@ -160,10 +196,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        extractedCount: createdQuestions.length,
+        extractedCount: newIds.length,
+        createdCount: createdQuestions.length,
+        reusedCount: reusedIds.length,
+        questionIds: newIds,
         model: extracted.model,
         pool: updatedPool,
-        message: `تم استخراج وإضافة ${createdQuestions.length} سؤالاً بنجاح من ملف "${cleanFileName}"!`,
+        message: `تم استخراج ${newIds.length} سؤالاً (جديد: ${createdQuestions.length}) من ملف "${cleanFileName}"!`,
       },
       { headers: NO_STORE_HEADERS }
     );
