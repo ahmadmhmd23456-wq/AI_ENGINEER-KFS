@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, use } from "react";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
+import { useSession, signOut } from "next-auth/react";
 import {
   Clock,
   AlertTriangle,
@@ -67,6 +67,11 @@ export default function StudentExamPage({
   attemptIdRef.current = attemptId;
   const clientTargetEndTimeRef = useRef<number | null>(null);
   const forcedSubmitRef = useRef<boolean>(false);
+  const captureBanTriggeredRef = useRef<boolean>(false);
+  const instantShieldRef = useRef<HTMLDivElement | null>(null);
+  const examPaperRef = useRef<HTMLElement | null>(null);
+  const floatingWatermarkRef = useRef<HTMLDivElement | null>(null);
+  const paperCardRef = useRef<HTMLDivElement | null>(null);
 
   // النتيجة النهائية
   const [isFinished, setIsFinished] = useState(false);
@@ -148,43 +153,23 @@ export default function StudentExamPage({
     return () => clearInterval(interval);
   }, [serverDueTime, isFinished]);
 
-  // 3. منظومة حماية الامتحان الشاملة (التسليم التلقائي الفوري عند أخذ لقطة شاشة أو الخروج من الامتحان)
+  // 3. منظومة حماية الامتحان الشاملة (التعتيم اللحظي، منع السكرين شوت والنسخ، التسليم التلقائي، والحظر الفوري)
   useEffect(() => {
     if (isFinished || !attemptId) return;
 
     const mountedAt = Date.now();
 
-    const forceSubmitOnViolation = async (reason: string) => {
-      if (forcedSubmitRef.current) return;
-      forcedSubmitRef.current = true;
-
-      playTargetLock();
-      setIsScreenProtected(true);
-      setProtectionReason(`${reason} — جاري تسليم الامتحان تلقائياً الآن...`);
-      setCheatWarning(true);
-      setTabSwitchCount((prev) => prev + 1);
-      setShowSubmitConfirm(false);
-
+    const activateInstantBlackout = (show: boolean) => {
       try {
-        const res = await fetch("/api/exams/submit", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          keepalive: true,
-          body: JSON.stringify({
-            attemptId,
-            answers: answersRef.current,
-            violationReason: reason,
-          }),
-        });
-        const data = await res.json();
-        if (res.ok) {
-          setAutoSubmittedReason(reason);
-          setIsScreenProtected(false);
-          setIsFinished(true);
-          setResultData(data.review || data);
+        if (examPaperRef.current) {
+          examPaperRef.current.style.visibility = show ? "hidden" : "visible";
+          examPaperRef.current.style.opacity = show ? "0" : "1";
+        }
+        if (instantShieldRef.current) {
+          instantShieldRef.current.style.display = show ? "flex" : "none";
         }
       } catch {
-        // إبقاء ستار الحماية مفعلاً في حال تعذر الشبكة
+        // تجاهل
       }
     };
 
@@ -200,27 +185,93 @@ export default function StudentExamPage({
       }
     };
 
+    const triggerCaptureAccountBan = async (reason: string) => {
+      if (captureBanTriggeredRef.current) return;
+      captureBanTriggeredRef.current = true;
+      try {
+        const res = await fetch("/api/security/capture-ban", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          keepalive: true,
+          body: JSON.stringify({
+            reason,
+            examId,
+            examTitle: resultData?.examTitle || "امتحان المنصة",
+            source: "EXAM",
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data?.banned) {
+          await signOut({ redirect: false }).catch(() => {});
+          router.replace("/locked");
+        }
+      } catch {
+        // إبقاء ستار الحماية مفعلاً في حال تعذر الشبكة
+      }
+    };
+
+    const forceSubmitOnViolation = async (reason: string, isCaptureViolation = false) => {
+      activateInstantBlackout(true);
+      if (forcedSubmitRef.current) return;
+      forcedSubmitRef.current = true;
+
+      playTargetLock();
+      setIsScreenProtected(true);
+      setProtectionReason(`${reason} — جاري إغلاق الورقة وتسليم الامتحان تلقائياً...`);
+      setCheatWarning(true);
+      setTabSwitchCount((prev) => prev + 1);
+      setShowSubmitConfirm(false);
+
+      if (isCaptureViolation) {
+        triggerCaptureAccountBan(reason);
+      }
+
+      try {
+        const res = await fetch("/api/exams/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          keepalive: true,
+          body: JSON.stringify({
+            attemptId,
+            answers: answersRef.current,
+            violationReason: reason,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && !captureBanTriggeredRef.current) {
+          setAutoSubmittedReason(reason);
+          activateInstantBlackout(false);
+          setIsScreenProtected(false);
+          setIsFinished(true);
+          setResultData(data.review || data);
+        }
+      } catch {
+        // إبقاء ستار الحماية مفعلاً في حال تعذر الشبكة
+      }
+    };
+
     let blurSubmitTimer: ReturnType<typeof setTimeout> | null = null;
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
+        activateInstantBlackout(true);
         if (blurSubmitTimer) clearTimeout(blurSubmitTimer);
-        forceSubmitOnViolation("تم الخروج من تبويب الامتحان أو فتح أداة خارجية");
+        forceSubmitOnViolation("تم الخروج من تبويب الامتحان أو فتح أداة تصوير خارجية");
       }
     };
 
     const handleWindowBlur = () => {
-      // مهلة أولية قصيرة عند فتح الصفحة فقط
-      if (Date.now() - mountedAt < 1000 || forcedSubmitRef.current) return;
-      // تعتيم فوري للشاشة بمجرد فقدان التركيز لمنع أداة القص Win+Shift+S من التقاط الأسئلة
+      if (Date.now() - mountedAt < 900 || forcedSubmitRef.current) return;
+      // إخفاء الأسئلة لحظياً قبل رسم الإطار التالي لمنع Win+Shift+S وأدوات القص من التقاط أي نص
+      activateInstantBlackout(true);
       setIsScreenProtected(true);
-      setProtectionReason("تم رصد مغادرة نافذة الامتحان — يرجى البقاء داخل الامتحان وإلا سيتم التسليم تلقائياً");
+      setProtectionReason("تم حجب ورقة الامتحان لحمايتها من التصوير عند مغادرة التركيز...");
       if (blurSubmitTimer) clearTimeout(blurSubmitTimer);
       blurSubmitTimer = setTimeout(() => {
         if (!document.hasFocus() && !forcedSubmitRef.current) {
-          forceSubmitOnViolation("تم الخروج من نافذة الامتحان أو فتح أداة تصوير خارجية");
+          forceSubmitOnViolation("تم مغادرة نافذة الامتحان أو فتح أداة التقاط شاشة خارجية", true);
         }
-      }, 1500);
+      }, 450);
     };
 
     const handleWindowFocus = () => {
@@ -228,12 +279,14 @@ export default function StudentExamPage({
         clearTimeout(blurSubmitTimer);
         blurSubmitTimer = null;
       }
-      if (!forcedSubmitRef.current) {
+      if (!forcedSubmitRef.current && !captureBanTriggeredRef.current) {
+        activateInstantBlackout(false);
         setIsScreenProtected(false);
       }
     };
 
     const handlePageHide = () => {
+      activateInstantBlackout(true);
       if (forcedSubmitRef.current) return;
       forcedSubmitRef.current = true;
       try {
@@ -253,31 +306,41 @@ export default function StudentExamPage({
       }
     };
 
-    const handleKeyDownOrUp = (e: KeyboardEvent) => {
-      const key = (e.key || "").toLowerCase();
-      const code = e.code || "";
-      const isCtrlOrMeta = e.ctrlKey || e.metaKey;
-
-      // 1. زر PrintScreen في أنظمة Windows/Linux
-      if (key === "printscreen" || code === "PrintScreen" || e.keyCode === 44) {
+    const handleTouchStart = (e: TouchEvent) => {
+      // رصد إيماءة السحب بـ 3 أصابع أو أكثر لأخذ سكرين شوت على الموبايل
+      if (e.touches && e.touches.length >= 3) {
         e.preventDefault();
         e.stopPropagation();
         clearClipboardSafely();
-        forceSubmitOnViolation("محاولة أخذ لقطة شاشة (PrintScreen) أثناء الامتحان");
+        forceSubmitOnViolation("محاولة أخذ لقطة شاشة بإيماءة اللمس (3 أصابع) أثناء الامتحان", true);
+      }
+    };
+
+    const handleKeyDownOrUp = (e: KeyboardEvent) => {
+      const key = (e.key || "").toLowerCase();
+      const code = (e.code || "").toLowerCase();
+      const isCtrlOrMeta = e.ctrlKey || e.metaKey;
+
+      // 1. زر PrintScreen بجميع حالاته (مفرد أو مع Shift / Alt / Win / Ctrl)
+      if (key === "printscreen" || code === "printscreen" || e.keyCode === 44) {
+        e.preventDefault();
+        e.stopPropagation();
+        clearClipboardSafely();
+        forceSubmitOnViolation("محاولة أخذ لقطة شاشة (PrintScreen) أثناء الامتحان", true);
         return;
       }
 
-      // 2. اختصار أداة القص والتسجيل (Win+Shift+S, Win+Alt+R, Win+G, Cmd+Shift+3/4/5, Ctrl+Shift+S)
+      // 2. اختصارات أداة القص والتسجيل (Win+Shift+S, Win+Alt+R, Win+G, Cmd+Shift+3/4/5/6, Ctrl+Shift+S)
       if (
         (e.metaKey && e.altKey && key === "r") ||
         (e.metaKey && key === "g") ||
-        (e.metaKey && e.shiftKey && (key === "s" || key === "3" || key === "4" || key === "5")) ||
+        (e.metaKey && e.shiftKey && ["s", "3", "4", "5", "6"].includes(key)) ||
         (e.ctrlKey && e.shiftKey && key === "s")
       ) {
         e.preventDefault();
         e.stopPropagation();
         clearClipboardSafely();
-        forceSubmitOnViolation("محاولة تصوير أو تسجيل شاشة الامتحان");
+        forceSubmitOnViolation("محاولة تصوير أو تسجيل شاشة الامتحان", true);
         return;
       }
 
@@ -286,25 +349,26 @@ export default function StudentExamPage({
         e.preventDefault();
         e.stopPropagation();
         if (key === "p" || key === "s") {
-          forceSubmitOnViolation("محاولة طباعة أو حفظ ورقة الامتحان");
+          forceSubmitOnViolation("محاولة طباعة أو حفظ ورقة الامتحان", true);
         }
         return;
       }
 
-      // 4. منع أدوات المطورين (F12, Ctrl+Shift+I/J/C)
+      // 4. منع أدوات المطورين (F12, Ctrl+Shift+I/J/C/K, Cmd+Option+I/J/C/U)
       if (
         key === "f12" ||
-        (isCtrlOrMeta && e.shiftKey && ["i", "j", "c", "k"].includes(key))
+        (isCtrlOrMeta && e.shiftKey && ["i", "j", "c", "k"].includes(key)) ||
+        (e.metaKey && e.altKey && ["i", "j", "c", "u"].includes(key))
       ) {
         e.preventDefault();
         e.stopPropagation();
-        forceSubmitOnViolation("محاولة فتح أدوات الفحص أثناء الامتحان");
+        forceSubmitOnViolation("محاولة فتح أدوات المطورين لتصوير أو سحب الامتحان", true);
       }
     };
 
     const handleBeforePrint = (e: Event) => {
       e.preventDefault?.();
-      forceSubmitOnViolation("محاولة طباعة ورقة الامتحان");
+      forceSubmitOnViolation("محاولة طباعة ورقة الامتحان", true);
     };
 
     const handleContextMenu = (e: MouseEvent) => e.preventDefault();
@@ -320,6 +384,7 @@ export default function StudentExamPage({
     window.addEventListener("blur", handleWindowBlur);
     window.addEventListener("focus", handleWindowFocus);
     window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("touchstart", handleTouchStart, { passive: false, capture: true });
     window.addEventListener("keydown", handleKeyDownOrUp, true);
     window.addEventListener("keyup", handleKeyDownOrUp, true);
     window.addEventListener("beforeprint", handleBeforePrint);
@@ -335,6 +400,7 @@ export default function StudentExamPage({
       window.removeEventListener("blur", handleWindowBlur);
       window.removeEventListener("focus", handleWindowFocus);
       window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("touchstart", handleTouchStart, true);
       window.removeEventListener("keydown", handleKeyDownOrUp, true);
       window.removeEventListener("keyup", handleKeyDownOrUp, true);
       window.removeEventListener("beforeprint", handleBeforePrint);
@@ -344,7 +410,90 @@ export default function StudentExamPage({
       window.removeEventListener("paste", handlePaste);
       window.removeEventListener("dragstart", handleDragStart);
     };
-  }, [attemptId, isFinished]);
+  }, [attemptId, isFinished, examId, router]);
+
+  // 3.5 حماية شاشة المراجعة بعد التسليم من تصوير الأسئلة (سكرين شوت / نسخ / أدوات المطورين)
+  useEffect(() => {
+    if (!isFinished) return;
+
+    const handleReviewGuardKey = (e: KeyboardEvent) => {
+      const key = (e.key || "").toLowerCase();
+      const code = (e.code || "").toLowerCase();
+      if (
+        key === "printscreen" ||
+        code === "printscreen" ||
+        e.keyCode === 44 ||
+        (e.metaKey && e.shiftKey && ["s", "3", "4", "5", "6"].includes(key)) ||
+        (e.ctrlKey && e.shiftKey && ["s", "i", "j", "c"].includes(key)) ||
+        key === "f12" ||
+        ((e.ctrlKey || e.metaKey) && ["s", "u", "c", "x", "a"].includes(key))
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          navigator.clipboard
+            ?.writeText("غير مسموح بتصوير أو نسخ أسئلة الامتحان - منصة هندسة التعليمية")
+            .catch(() => {});
+        } catch {}
+      }
+    };
+
+    window.addEventListener("keydown", handleReviewGuardKey, true);
+    window.addEventListener("keyup", handleReviewGuardKey, true);
+    return () => {
+      window.removeEventListener("keydown", handleReviewGuardKey, true);
+      window.removeEventListener("keyup", handleReviewGuardKey, true);
+    };
+  }, [isFinished]);
+
+  // 3.6 حركة العلامة المائية العائمة فوق ورقة الأسئلة لمنع التصوير بالكاميرا الخارجية
+  useEffect(() => {
+    if (isFinished || loading || error) return;
+    const container = paperCardRef.current;
+    const wm = floatingWatermarkRef.current;
+    if (!container || !wm) return;
+
+    let rafId = 0;
+    let x = 20;
+    let y = 24;
+    let vx = 24;
+    let vy = 16;
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const pad = 12;
+      const maxX = Math.max(pad, container.clientWidth - wm.offsetWidth - pad);
+      const maxY = Math.max(pad, container.clientHeight - wm.offsetHeight - pad);
+
+      x += vx * dt;
+      y += vy * dt;
+
+      if (x <= pad) {
+        x = pad;
+        vx = Math.abs(vx);
+      } else if (x >= maxX) {
+        x = maxX;
+        vx = -Math.abs(vx);
+      }
+
+      if (y <= pad) {
+        y = pad;
+        vy = Math.abs(vy);
+      } else if (y >= maxY) {
+        y = maxY;
+        vy = -Math.abs(vy);
+      }
+
+      wm.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) rotate(-6deg)`;
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [isFinished, loading, error, currentIndex]);
 
   // 4. الحفظ الفوري والمزامنة التلقائية للإجابات والتوقيت من السيرفر
   useEffect(() => {
@@ -520,6 +669,8 @@ export default function StudentExamPage({
     const correctCount = resultData?.correctCount ?? reviewQuestions.filter((q: any) => q.isCorrect).length;
     const wrongCount = resultData?.wrongCount ?? reviewQuestions.filter((q: any) => q.isAnswered && !q.isCorrect).length;
     const unansweredCount = resultData?.unansweredCount ?? reviewQuestions.filter((q: any) => !q.isAnswered).length;
+    const reviewStudentName = session?.user?.name || "طالب هندسة";
+    const reviewStudentPhone = (session?.user as any)?.phone || "01000000000";
 
     const filteredQuestions = reviewQuestions.filter((q: any) => {
       if (reviewFilter === "CORRECT") return q.isCorrect;
@@ -528,7 +679,15 @@ export default function StudentExamPage({
     });
 
     return (
-      <div className="min-h-screen bg-[#070b14] text-white p-4 sm:p-6 lg:p-8" dir="rtl">
+      <div
+        onContextMenu={(e) => e.preventDefault()}
+        onCopy={(e) => e.preventDefault()}
+        onCut={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
+        className="min-h-screen bg-[#070b14] text-white p-4 sm:p-6 lg:p-8 select-none"
+        style={{ WebkitUserSelect: "none", userSelect: "none", WebkitTouchCallout: "none" }}
+        dir="rtl"
+      >
         <div className="max-w-4xl mx-auto space-y-6">
           {/* شريط الإجراءات والرجوع */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
@@ -713,8 +872,8 @@ export default function StudentExamPage({
             </div>
           </div>
 
-          {/* قائمة الأسئلة المفصلة مع الإجابات الصحيحة والتوضيحات */}
-          <div className="space-y-4">
+          {/* قائمة الأسئلة المفصلة محمية بعلامة مائية ومخفية عند الطباعة */}
+          <div className="space-y-4 print:hidden">
             {filteredQuestions.length === 0 ? (
               <div className="p-8 bg-slate-900/60 border border-slate-800 rounded-3xl text-center text-xs text-slate-400">
                 لا توجد أسئلة تطابق هذا الفلتر.
@@ -724,7 +883,7 @@ export default function StudentExamPage({
                 return (
                   <div
                     key={q.id}
-                    className={`rounded-3xl border p-5 sm:p-6 transition-all ${
+                    className={`rounded-3xl border p-5 sm:p-6 transition-all relative overflow-hidden ${
                       q.isCorrect
                         ? "bg-slate-900/80 border-emerald-500/30 shadow-lg shadow-emerald-950/5"
                         : q.isAnswered
@@ -732,6 +891,14 @@ export default function StudentExamPage({
                         : "bg-slate-900/80 border-slate-800"
                     }`}
                   >
+                    <div className="absolute inset-0 pointer-events-none z-20 flex flex-wrap items-center justify-around gap-6 opacity-[0.1] p-4 overflow-hidden select-none">
+                      {Array.from({ length: 6 }).map((_, wi) => (
+                        <div key={wi} className="transform -rotate-12 text-xs font-bold font-mono text-slate-200 text-center">
+                          <div>{reviewStudentName}</div>
+                          <div dir="ltr">{reviewStudentPhone}</div>
+                        </div>
+                      ))}
+                    </div>
                     {/* ترويسة السؤال: رقم السؤال، حالته، ودرجته */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-800/80">
                       <div className="flex items-center gap-2">
@@ -886,6 +1053,18 @@ export default function StudentExamPage({
         }
       `}</style>
 
+      {/* ستار التعتيم اللحظي المتزامن مباشرة في DOM لحجب الأسئلة في نفس اللحظة قبل رسم الشاشة */}
+      <div
+        ref={instantShieldRef}
+        style={{ display: "none" }}
+        className="fixed inset-0 z-[110] bg-black items-center justify-center p-6 text-center select-none"
+      >
+        <div className="max-w-sm space-y-3">
+          <ShieldAlert className="w-10 h-10 text-red-500 mx-auto" />
+          <p className="text-sm font-bold text-white">تم حجب شاشة الامتحان للحماية ضد التصوير</p>
+        </div>
+      </div>
+
       {/* ستار الحماية الفوري عند محاولة التصوير أو الخروج (يتم التسليم التلقائي) */}
       {isScreenProtected && (
         <div className="fixed inset-0 z-[100] bg-black/95 backdrop-blur-2xl flex items-center justify-center p-4">
@@ -1002,14 +1181,30 @@ export default function StudentExamPage({
 
       {/* منطقة ورقة الأسئلة (مع التعتيم التلقائي وشبكة العلامات المائية لحماية الأسئلة) */}
       <main
+        ref={examPaperRef}
         className={`flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 my-auto transition-all duration-150 ${
           isScreenProtected ? "opacity-0 blur-2xl pointer-events-none" : ""
         }`}
       >
         {currentQuestion && (
-          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+          <div
+            ref={paperCardRef}
+            className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden"
+          >
+            {/* العلامة المائية المتحركة باستمرار بهوية الطالب */}
+            <div
+              ref={floatingWatermarkRef}
+              className="pointer-events-none select-none z-30 absolute top-0 left-0 px-3 py-1.5 rounded-lg bg-slate-950/60 border border-white/15 backdrop-blur-sm shadow-sm text-center"
+              style={{ opacity: 0.42, willChange: "transform" }}
+            >
+              <div className="text-xs font-bold font-mono text-white leading-tight">{studentName}</div>
+              <div className="text-[11px] font-mono text-blue-300 leading-tight" dir="ltr">
+                {studentPhone} · ممنوع التصوير
+              </div>
+            </div>
+
             {/* شبكة العلامات المائية المائلة عبر كامل ورقة الامتحان بهوية الطالب */}
-            <div className="absolute inset-0 pointer-events-none z-20 flex flex-wrap items-center justify-around gap-8 opacity-[0.12] p-6 overflow-hidden select-none">
+            <div className="absolute inset-0 pointer-events-none z-20 flex flex-wrap items-center justify-around gap-8 opacity-[0.14] p-6 overflow-hidden select-none">
               {Array.from({ length: 12 }).map((_, i) => (
                 <div
                   key={i}

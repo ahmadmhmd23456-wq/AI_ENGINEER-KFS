@@ -28,8 +28,15 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const reasonText = String(body.reason || "محاولة تسجيل شاشة أو تصوير المحاضرة").slice(0, 250);
+    const sourceType = body.source === "EXAM" || body.examId || body.examTitle ? "EXAM" : "LECTURE";
+    const reasonText = String(
+      body.reason ||
+        (sourceType === "EXAM"
+          ? "محاولة أخذ لقطة شاشة أو تصوير ورقة الامتحان"
+          : "محاولة تسجيل شاشة أو تصوير المحاضرة")
+    ).slice(0, 250);
     const videoTitle = String(body.videoTitle || "").slice(0, 150);
+    const examTitle = String(body.examTitle || "").slice(0, 150);
 
     const user = await prisma.user.findUnique({
       where: { id: authUser.id },
@@ -56,9 +63,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const fullReason = videoTitle
-      ? `${reasonText} (المحاضرة: ${videoTitle})`
-      : reasonText;
+    const contextLabel =
+      sourceType === "EXAM"
+        ? examTitle
+          ? ` (الامتحان: ${examTitle})`
+          : " (أثناء الامتحان)"
+        : videoTitle
+        ? ` (المحاضرة: ${videoTitle})`
+        : "";
+    const fullReason = `${reasonText}${contextLabel}`;
 
     // حظر الحساب فوراً في قاعدة البيانات
     await prisma.user.update({
@@ -75,16 +88,23 @@ export async function POST(req: NextRequest) {
         attemptedPhone: user.phone,
         ipAddress,
         userAgent,
-        reason: `🚫 حظر تلقائي (تصوير/تسجيل المحاضرة): ${fullReason}`,
+        reason:
+          sourceType === "EXAM"
+            ? `🚫 حظر تلقائي (لقطة شاشة / تصوير الامتحان): ${fullReason}`
+            : `🚫 حظر تلقائي (تصوير/تسجيل المحاضرة): ${fullReason}`,
       },
     });
 
     // إشعار فوري للأدمن عبر الواتساب
     const adminPhone = process.env.ADMIN_PHONE || "01065375309";
     if (adminPhone) {
+      const headline =
+        sourceType === "EXAM"
+          ? "🚨 *تنبيه أمني: حظر طالب حاول أخذ لقطة شاشة في الامتحان!*"
+          : "🚨 *تنبيه أمني: حظر طالب حاول تصوير/تسجيل محاضرة!*";
       await sendWhatsAppAlertToAdmin(
         adminPhone,
-        `🚨 *تنبيه أمني: حظر طالب حاول تصوير/تسجيل محاضرة!*\n👤 الطالب: ${user.name}\n📱 الهاتف: ${
+        `${headline}\n👤 الطالب: ${user.name}\n📱 الهاتف: ${
           user.phone || "غير مسجل"
         }\n📧 الإيميل: ${user.email}\n⚠️ السبب: ${fullReason}`
       ).catch(() => {});
@@ -95,7 +115,10 @@ export async function POST(req: NextRequest) {
         success: true,
         banned: true,
         redirectUrl: "/locked",
-        message: "تم حظر حسابك فوراً لمحاولة تصوير أو تسجيل المحاضرة المحمية.",
+        message:
+          sourceType === "EXAM"
+            ? "تم حظر حسابك فوراً لمحاولة أخذ لقطة شاشة أو تصوير ورقة الامتحان."
+            : "تم حظر حسابك فوراً لمحاولة تصوير أو تسجيل المحاضرة المحمية.",
       },
       { headers: NO_STORE_HEADERS }
     );
