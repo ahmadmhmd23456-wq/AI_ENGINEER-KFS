@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { NO_STORE_HEADERS, requireAdmin } from "@/lib/auth-guard";
 import { EXAM_PDF_POOL_PREFIX } from "@/lib/exam-pdf";
+import { adminExamCreateSchema } from "@/lib/validation";
 
 export async function GET(req: NextRequest) {
   try {
@@ -79,6 +80,14 @@ export async function POST(req: NextRequest) {
     if (error) return error;
 
     const body = await req.json().catch(() => ({}));
+    const parsed = adminExamCreateSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "برجاء استكمال كافة حقول الامتحان المطلوبة" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
     const {
       id,
       subjectId,
@@ -92,19 +101,12 @@ export async function POST(req: NextRequest) {
       windowEndTime,
       showAnswersPolicy,
       isPublished,
-    } = body;
-
-    if (!subjectId || !title || !totalMarks || !questionsToSelect) {
-      return NextResponse.json(
-        { error: "برجاء استكمال كافة حقول الامتحان المطلوبة" },
-        { status: 400, headers: NO_STORE_HEADERS }
-      );
-    }
+    } = parsed.data;
 
     const parsedStart = windowStartTime ? new Date(windowStartTime) : new Date();
     const parsedEnd = windowEndTime
       ? new Date(windowEndTime)
-      : new Date(parsedStart.getTime() + (parseInt(durationMinutes, 10) || 60) * 60 * 1000);
+      : new Date(parsedStart.getTime() + (parseInt(String(durationMinutes ?? 60), 10) || 60) * 60 * 1000);
 
     if (Number.isNaN(parsedStart.getTime()) || Number.isNaN(parsedEnd.getTime())) {
       return NextResponse.json(
@@ -131,9 +133,9 @@ export async function POST(req: NextRequest) {
       title,
       description,
       durationMinutes: computedDurationMinutes,
-      totalMarks: parseFloat(totalMarks),
-      passMarks: parseFloat(passMarks || totalMarks / 2),
-      questionsToSelect: parseInt(questionsToSelect),
+      totalMarks,
+      passMarks: passMarks ?? totalMarks / 2,
+      questionsToSelect,
       windowStartTime: parsedStart,
       windowEndTime: parsedEnd,
       showAnswersPolicy: showAnswersPolicy || "AFTER_WINDOW_CLOSES",

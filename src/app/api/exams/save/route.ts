@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
 import { autoSaveAttemptAnswers } from "@/lib/exam-engine";
 import prisma from "@/lib/prisma";
+import { examSaveSchema } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
   try {
@@ -9,25 +10,16 @@ export async function POST(req: NextRequest) {
     if (error || !authUser) return error!;
 
     const body = await req.json().catch(() => ({}));
-    const attemptId = typeof body?.attemptId === "string" ? body.attemptId.trim() : "";
-    const rawAnswers = body?.answers;
-    const tabSwitched = Boolean(body?.tabSwitched);
-
-    if (!attemptId) {
+    const parsed = examSaveSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "معرف المحاولة مطلوب" },
+        { error: parsed.error.issues[0]?.message || "معرف المحاولة مطلوب" },
         { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
-    const sanitizedAnswers: Record<string, string> = {};
-    if (rawAnswers && typeof rawAnswers === "object" && !Array.isArray(rawAnswers)) {
-      for (const [k, v] of Object.entries(rawAnswers)) {
-        if (typeof k === "string" && typeof v === "string") {
-          sanitizedAnswers[k] = v.slice(0, 500);
-        }
-      }
-    }
+    const { attemptId, answers, tabSwitched = false } = parsed.data;
+    const sanitizedAnswers: Record<string, string> = answers || {};
 
     if (authUser.role !== "ADMIN") {
       const attempt = await prisma.examAttempt.findFirst({

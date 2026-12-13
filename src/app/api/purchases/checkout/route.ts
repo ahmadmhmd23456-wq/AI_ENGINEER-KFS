@@ -4,8 +4,7 @@ import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
 import { createPaymobOrder } from "@/lib/paymob";
 import { extractRequestMeta, recordAuditEvent } from "@/lib/audit";
 import { buildRateLimitHeaders, consumeRateLimit } from "@/lib/rate-limiter";
-
-const ALLOWED_METHODS = ["CARD", "WALLET", "INSTAPAY"] as const;
+import { checkoutSchema } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
   try {
@@ -28,17 +27,14 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const subjectId = typeof body?.subjectId === "string" ? body.subjectId.trim() : "";
-    const paymentMethod = ALLOWED_METHODS.includes(body?.paymentMethod)
-      ? (body.paymentMethod as "CARD" | "WALLET" | "INSTAPAY")
-      : "CARD";
-
-    if (!subjectId) {
+    const parsed = checkoutSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "معرف المادة مطلوب" },
+        { error: parsed.error.issues[0]?.message || "معرف المادة مطلوب" },
         { status: 400, headers: NO_STORE_HEADERS }
       );
     }
+    const { subjectId, paymentMethod } = parsed.data;
 
     // رفض أي محاولة من العميل لفرض السعر أو الحالة أو الصلاحية أو التفعيل الفوري
     const user = await prisma.user.findUnique({

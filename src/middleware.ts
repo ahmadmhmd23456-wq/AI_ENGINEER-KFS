@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { extractSafeOrigin, extractSafeOriginHost, sanitizeCallbackUrl } from "@/lib/url-safety";
+import { evaluateWafRequest } from "@/lib/waf";
 
 const SENSITIVE_NO_STORE_PREFIXES = [
   "/api/auth",
@@ -155,10 +156,50 @@ function applySecurityHeaders(
 }
 
 export async function middleware(request: NextRequest) {
-  const { pathname, searchParams } = request.nextUrl;
+  const { pathname, search, searchParams } = request.nextUrl;
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const cspHeader = buildCsp(nonce);
   const method = request.method.toUpperCase();
+  const clientIp =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip") ||
+    "127.0.0.1";
+
+  // -1. جدار حماية تطبيقات الويب (Web Application Firewall) على مستوى Edge
+  // استثناء callbackUrl فقط في /login لأن معالج Open Redirect أدناه يطهره ويعيد التوجيه (307) بأمان
+  let wafSearch = search;
+  if (pathname === "/login" && searchParams.has("callbackUrl")) {
+    const filteredParams = new URLSearchParams(searchParams.toString());
+    filteredParams.delete("callbackUrl");
+    const remainingQuery = filteredParams.toString();
+    wafSearch = remainingQuery ? `?${remainingQuery}` : "";
+  }
+
+  const wafDecision = evaluateWafRequest({
+    pathname,
+    search: wafSearch,
+    method,
+    userAgent: request.headers.get("user-agent"),
+    contentLengthHeader: request.headers.get("content-length"),
+    clientIp,
+  });
+  if (wafDecision.blocked) {
+    return applySecurityHeaders(
+      new NextResponse(
+        JSON.stringify({ error: wafDecision.reason || "Blocked by Web Application Firewall" }),
+        {
+          status: wafDecision.status || 403,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "private, no-store",
+            "X-WAF-Protected": "1",
+          },
+        }
+      ),
+      pathname,
+      cspHeader
+    );
+  }
   const origin = request.headers.get("origin");
   const host = request.headers.get("host")?.toLowerCase();
   const forwardedHost = request.headers.get("x-forwarded-host")?.toLowerCase();

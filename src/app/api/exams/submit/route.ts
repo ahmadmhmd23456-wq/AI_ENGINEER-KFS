@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
 import { finalizeAndGradeAttempt, getExamAttemptReview } from "@/lib/exam-engine";
 import prisma from "@/lib/prisma";
+import { examSubmitSchema } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
   try {
@@ -9,24 +10,15 @@ export async function POST(req: NextRequest) {
     if (error || !authUser) return error!;
 
     const body = await req.json().catch(() => ({}));
-    const attemptId = typeof body?.attemptId === "string" ? body.attemptId.trim() : "";
-    const violationReason = body?.violationReason;
-
-    if (!attemptId) {
+    const parsed = examSubmitSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "معرف المحاولة مطلوب" },
+        { error: parsed.error.issues[0]?.message || "معرف المحاولة مطلوب" },
         { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
-    const sanitizedAnswers: Record<string, string> | undefined =
-      body?.answers && typeof body.answers === "object" && !Array.isArray(body.answers)
-        ? Object.fromEntries(
-            Object.entries(body.answers)
-              .filter(([k, v]) => typeof k === "string" && typeof v === "string")
-              .map(([k, v]) => [k, String(v).slice(0, 500)])
-          )
-        : undefined;
+    const { attemptId, answers: sanitizedAnswers, violationReason } = parsed.data;
 
     if (authUser.role !== "ADMIN") {
       const attempt = await prisma.examAttempt.findFirst({

@@ -34,6 +34,8 @@ test("Static Security Audit: no hardcoded secrets, unsafe tokens, or temporary t
     { name: "demo-login credentials provider", regex: /demo-login/ },
     { name: "fake security.txt hall-of-fame", regex: /hall-of-fame/ },
     { name: "fake security@eng-academy.edu.eg", regex: /security@eng-academy\.edu\.eg/ },
+    { name: "unsafe raw SQL call ($queryRawUnsafe / $executeRawUnsafe)", regex: /\$(?:queryRawUnsafe|executeRawUnsafe)\b/ },
+    { name: "raw SQL call ($queryRaw / $executeRaw)", regex: /\$(?:queryRaw|executeRaw)\b/ },
   ];
 
   for (const file of srcFiles) {
@@ -449,6 +451,33 @@ test("Live Production Server Security Checks (AuthZ, Cache-Control, CSP, CSRF, O
         }
       }
       assert.equal(loginPageHit429, true, "Expected 429 on repeated GET /login");
+    });
+
+    await t.test("11. Edge WAF blocks SQLi, XSS, sensitive probes, and attack scanners with 403", async () => {
+      const sqliRes = await fetch(`${baseUrl}/api/levels?q=' OR 1=1 --`, { redirect: "manual" });
+      assert.equal(sqliRes.status, 403);
+      assert.equal(sqliRes.headers.get("x-waf-protected"), "1");
+
+      const unionRes = await fetch(`${baseUrl}/api/levels?id=1 UNION SELECT password FROM users`, {
+        redirect: "manual",
+      });
+      assert.equal(unionRes.status, 403);
+
+      const xssRes = await fetch(`${baseUrl}/login?mode=<script>alert(1)</script>`, { redirect: "manual" });
+      assert.equal(xssRes.status, 403);
+
+      const probeEnvRes = await fetch(`${baseUrl}/.env`, { redirect: "manual" });
+      assert.equal(probeEnvRes.status, 403);
+
+      const scannerRes = await fetch(`${baseUrl}/login`, {
+        headers: { "user-agent": "sqlmap/1.7.2#stable" },
+        redirect: "manual",
+      });
+      assert.equal(scannerRes.status, 403);
+
+      // Legitimate Arabic query must NOT be falsely blocked
+      const cleanRes = await fetch(`${baseUrl}/login?mode=register`, { redirect: "manual" });
+      assert.equal(cleanRes.status, 200);
     });
   } finally {
     if (process.platform === "win32" && server.pid) {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
 import { startOrResumeExam } from "@/lib/exam-engine";
 import prisma from "@/lib/prisma";
+import { examStartSchema } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
   try {
@@ -9,14 +10,14 @@ export async function POST(req: NextRequest) {
     if (error || !authUser) return error!;
 
     const body = await req.json().catch(() => ({}));
-    const examId = typeof body?.examId === "string" ? body.examId.trim() : "";
-
-    if (!examId) {
+    const parsed = examStartSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "معرف الامتحان مطلوب" },
+        { error: parsed.error.issues[0]?.message || "معرف الامتحان مطلوب" },
         { status: 400, headers: NO_STORE_HEADERS }
       );
     }
+    const { examId } = parsed.data;
 
     const exam = await prisma.exam.findUnique({
       where: { id: examId },
