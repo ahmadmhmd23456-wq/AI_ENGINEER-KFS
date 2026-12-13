@@ -508,11 +508,13 @@ export default function SubjectContentPage({
                       </button>
                     ) : (
                       <button
-                        disabled
-                        className="py-2.5 px-5 bg-slate-800 text-slate-300 border border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
+                        onClick={() => {
+                          router.push(`/student/courses/${subject.id}/exams/${exam.id}`);
+                        }}
+                        className="py-2.5 px-5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all whitespace-nowrap"
                       >
                         <Clock className="w-4 h-4 text-amber-400" />
-                        <span>تم التسليم · الإجابات بعد انتهاء الوقت</span>
+                        <span>عرض النتيجة (الإجابات بعد انتهاء الوقت)</span>
                       </button>
                     )
                   ) : hasNotStarted ? (

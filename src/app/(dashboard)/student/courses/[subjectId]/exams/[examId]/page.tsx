@@ -122,6 +122,8 @@ export default function StudentExamPage({
       });
   }, [examId]);
 
+  const reviewFetchAttemptedRef = useRef<boolean>(false);
+
   // جلب المراجعة التفصيلية إذا كانت المحاولة منتهية، وإعادة فتحها تلقائياً بمجرد انتهاء الموعد العالمي
   const reloadExamReview = () => {
     fetch(`/api/exams/review?examId=${examId}`)
@@ -135,7 +137,8 @@ export default function StudentExamPage({
   };
 
   useEffect(() => {
-    if (isFinished && resultData && !resultData.reviewQuestions) {
+    if (isFinished && !resultData?.reviewQuestions && !reviewFetchAttemptedRef.current) {
+      reviewFetchAttemptedRef.current = true;
       reloadExamReview();
     }
   }, [isFinished, resultData, examId]);
