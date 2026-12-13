@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -32,12 +32,17 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const errorParam = searchParams.get("error");
+  const modeParam = searchParams.get("mode");
 
-  const [mode, setMode] = useState<"LOGIN" | "REGISTER">("LOGIN");
+  const [mode, setMode] = useState<"LOGIN" | "REGISTER">(() =>
+    modeParam?.toUpperCase() === "REGISTER" ? "REGISTER" : "LOGIN"
+  );
   const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [levelsLoadError, setLevelsLoadError] = useState(false);
+  const statusBannerRef = useRef<HTMLDivElement | null>(null);
 
   // حقول التسجيل الجديد
   const [name, setName] = useState("");
@@ -137,22 +142,8 @@ function LoginForm() {
     }
   }, []);
 
-  useEffect(() => {
-    // التحقق من معامل المسار لتحديد التبويب
-    const modeParam = searchParams.get("mode");
-    if (modeParam === "register" || modeParam === "REGISTER") {
-      setMode("REGISTER");
-    } else if (modeParam === "login" || modeParam === "LOGIN") {
-      setMode("LOGIN");
-    }
-
-    // 1. توليد بصمة الجهاز وكشف نوع وموديل الهاتف تلقائياً
-    getDeviceFingerprint().then((info) => {
-      setDeviceInfo(info);
-      setPhoneType(info.deviceModel);
-    });
-
-    // 2. تحميل الدفعات الأكاديمية مع مهلة زمنية مناسبة للإنترنت الضعيف
+  const loadAcademicLevels = () => {
+    setLevelsLoadError(false);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 15000);
     fetch("/api/levels", { signal: controller.signal })
@@ -163,18 +154,43 @@ function LoginForm() {
       .then((data) => {
         if (Array.isArray(data)) {
           setLevels(data);
-          if (data.length > 0) setAcademicLevelId(data[0].id);
+          if (data.length > 0) {
+            setAcademicLevelId((prev) => prev || data[0].id);
+          }
         }
       })
       .catch((err) => {
         if (err?.name === "AbortError" || controller.signal.aborted) return;
-        setErrorMessage((prev) =>
-          prev ||
-          "تعذر تحميل قائمة الفرق الدراسية بسبب ضعف اتصال الإنترنت. يمكنك المحاولة أو تحديث الصفحة."
-        );
+        setLevelsLoadError(true);
       })
       .finally(() => clearTimeout(timeoutId));
+    return () => {
+      clearTimeout(timeoutId);
+      controller.abort();
+    };
+  };
 
+  useEffect(() => {
+    if (modeParam?.toUpperCase() === "REGISTER") {
+      setMode("REGISTER");
+    } else if (modeParam?.toUpperCase() === "LOGIN") {
+      setMode("LOGIN");
+    }
+  }, [modeParam]);
+
+  useEffect(() => {
+    // 1. توليد بصمة الجهاز وكشف نوع وموديل الهاتف تلقائياً
+    getDeviceFingerprint().then((info) => {
+      setDeviceInfo(info);
+      setPhoneType((prev) => prev || info.deviceModel);
+    });
+
+    // 2. تحميل الدفعات الأكاديمية لمرة واحدة عند فتح الصفحة
+    const cancelLevels = loadAcademicLevels();
+    return cancelLevels;
+  }, []);
+
+  useEffect(() => {
     if (errorParam === "ACCOUNT_LOCKED") {
       window.location.href = "/locked";
     } else if (errorParam) {
@@ -186,12 +202,20 @@ function LoginForm() {
         setErrorMessage("فشل تسجيل الدخول أو تم رفض الجلسة.");
       }
     }
+  }, [errorParam]);
 
-    return () => {
-      clearTimeout(timeoutId);
-      controller.abort();
-    };
-  }, [errorParam, searchParams]);
+  useEffect(() => {
+    if (errorMessage) {
+      statusBannerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [errorMessage]);
+
+  const switchAuthMode = (nextMode: "LOGIN" | "REGISTER") => {
+    playCyberClick();
+    setMode(nextMode);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+  };
 
   // إرسال طلب تسجيل حساب جديد
   const handleRegister = async (e: React.FormEvent) => {
@@ -200,8 +224,22 @@ function LoginForm() {
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    if (!deviceInfo) {
-      setErrorMessage("جاري التعرف على بصمة الهاتف.. يرجى المحاولة بعد لحظات.");
+    let activeDeviceInfo = deviceInfo;
+    if (!activeDeviceInfo) {
+      activeDeviceInfo = await getDeviceFingerprint();
+      setDeviceInfo(activeDeviceInfo);
+      setPhoneType((prev) => prev || activeDeviceInfo!.deviceModel);
+    }
+
+    if (!academicLevelId) {
+      setErrorMessage("يرجى اختيار الفرقة / الدفعة الدراسية أو إعادة تحميل القائمة.");
+      setIsLoading(false);
+      return;
+    }
+
+    if (password.length < 8) {
+      setErrorMessage("كلمة المرور يجب ألا تقل عن 8 أحرف أو أرقام.");
+      playTargetLock();
       setIsLoading(false);
       return;
     }
@@ -226,8 +264,8 @@ function LoginForm() {
           password,
           academicLevelId,
           department: finalDepartment,
-          phoneType: phoneType || deviceInfo.deviceModel,
-          deviceFingerprint: deviceInfo.fingerprint,
+          phoneType: phoneType || activeDeviceInfo.deviceModel,
+          deviceFingerprint: activeDeviceInfo.fingerprint,
         }),
       });
 
@@ -250,8 +288,8 @@ function LoginForm() {
       const loginRes = await signIn("student-login", {
         email,
         password,
-        deviceFingerprint: deviceInfo.fingerprint,
-        phoneType: phoneType || deviceInfo.deviceModel,
+        deviceFingerprint: activeDeviceInfo.fingerprint,
+        phoneType: phoneType || activeDeviceInfo.deviceModel,
         redirect: false,
       });
 
@@ -276,18 +314,19 @@ function LoginForm() {
     setIsLoading(true);
     setErrorMessage(null);
 
-    if (!deviceInfo) {
-      setErrorMessage("جاري التحقق من الهاتف...");
-      setIsLoading(false);
-      return;
+    let activeDeviceInfo = deviceInfo;
+    if (!activeDeviceInfo) {
+      activeDeviceInfo = await getDeviceFingerprint();
+      setDeviceInfo(activeDeviceInfo);
+      setPhoneType((prev) => prev || activeDeviceInfo!.deviceModel);
     }
 
     try {
       const signInPayload: Record<string, any> = {
         email: loginIdentifier.trim(),
         password: loginPassword,
-        deviceFingerprint: deviceInfo.fingerprint,
-        phoneType: phoneType || deviceInfo.deviceModel,
+        deviceFingerprint: activeDeviceInfo.fingerprint,
+        phoneType: phoneType || activeDeviceInfo.deviceModel,
         redirect: false,
       };
       if (is2FaRequired && twoFactorCode.trim()) {
@@ -475,11 +514,7 @@ function LoginForm() {
           <div className="bg-[#101218] p-1 rounded-2xl border border-white/[0.07] flex items-center gap-1 mb-6">
             <button
               type="button"
-              onClick={() => {
-                playCyberClick();
-                setMode("LOGIN");
-                setErrorMessage(null);
-              }}
+              onClick={() => switchAuthMode("LOGIN")}
               onMouseEnter={playCyberHover}
               className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 ${
                 mode === "LOGIN"
@@ -493,11 +528,7 @@ function LoginForm() {
 
             <button
               type="button"
-              onClick={() => {
-                playCyberClick();
-                setMode("REGISTER");
-                setErrorMessage(null);
-              }}
+              onClick={() => switchAuthMode("REGISTER")}
               onMouseEnter={playCyberHover}
               className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 ${
                 mode === "REGISTER"
@@ -511,6 +542,7 @@ function LoginForm() {
           </div>
 
           {/* تنبيه الأخطاء أو النجاح */}
+          <div ref={statusBannerRef} />
           {errorMessage && (
             <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex flex-col gap-2">
               <div className="flex items-center gap-2">
@@ -618,14 +650,18 @@ function LoginForm() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">كلمة المرور الجديدة</label>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    كلمة المرور الجديدة
+                    <span className="text-[10px] text-slate-400 mr-1.5 font-normal">(8 أحرف على الأقل)</span>
+                  </label>
                   <input
                     type="password"
                     required
+                    minLength={8}
                     autoComplete="new-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
+                    placeholder="8 أحرف أو أرقام على الأقل"
                     className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 font-mono"
                     dir="ltr"
                   />
@@ -633,8 +669,20 @@ function LoginForm() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">الفرقة / الدفعة الدراسية</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-medium text-slate-300">الفرقة / الدفعة الدراسية</label>
+                  {levelsLoadError && (
+                    <button
+                      type="button"
+                      onClick={() => loadAcademicLevels()}
+                      className="text-[11px] text-amber-400 hover:text-amber-300 font-semibold underline"
+                    >
+                      إعادة تحميل الفرق
+                    </button>
+                  )}
+                </div>
                 <select
+                  required
                   value={academicLevelId}
                   onChange={(e) => {
                     setAcademicLevelId(e.target.value);
@@ -643,11 +691,15 @@ function LoginForm() {
                   }}
                   className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-blue-500"
                 >
-                  {levels.map((lvl) => (
-                    <option key={lvl.id} value={lvl.id}>
-                      {lvl.name}
-                    </option>
-                  ))}
+                  {levels.length === 0 ? (
+                    <option value="">جاري تحميل الفرق الدراسية...</option>
+                  ) : (
+                    levels.map((lvl) => (
+                      <option key={lvl.id} value={lvl.id}>
+                        {lvl.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -732,6 +784,13 @@ function LoginForm() {
                 </span>
               </div>
 
+              {errorMessage && (
+                <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-[11px] flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={isLoading}
@@ -748,11 +807,7 @@ function LoginForm() {
                   لديك حساب مسجل بالفعل؟{" "}
                   <button
                     type="button"
-                    onClick={() => {
-                      playCyberClick();
-                      setMode("LOGIN");
-                      setErrorMessage(null);
-                    }}
+                    onClick={() => switchAuthMode("LOGIN")}
                     className="text-blue-400 hover:text-blue-300 font-bold underline transition-colors mr-1"
                   >
                     تسجيل الدخول مباشرة
@@ -936,11 +991,7 @@ function LoginForm() {
                   طالب جديد وتريد الانضمام للمنصة؟{" "}
                   <button
                     type="button"
-                    onClick={() => {
-                      playCyberClick();
-                      setMode("REGISTER");
-                      setErrorMessage(null);
-                    }}
+                    onClick={() => switchAuthMode("REGISTER")}
                     className="text-blue-400 hover:text-blue-300 font-bold underline transition-colors mr-1"
                   >
                     إنشاء حساب جديد الآن

@@ -24,24 +24,24 @@ export default function HomePage() {
       {/* الشريط العلوي */}
       <header className="sticky top-0 z-30 bg-[#0b0c10]/80 backdrop-blur-xl border-b border-white/[0.08]">
         <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#0A84FF] flex items-center justify-center text-white">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#0A84FF] flex items-center justify-center text-white flex-shrink-0">
               <GraduationCap className="w-5 h-5" />
             </div>
-            <div>
-              <h1 className="text-base font-bold text-[#f5f5f7] tracking-tight">أكاديمية هندسة</h1>
-              <p className="text-[11px] text-zinc-400">المنصة الرسمية لطلاب كلية الهندسة</p>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-bold text-[#f5f5f7] tracking-tight truncate">أكاديمية هندسة</h1>
+              <p className="hidden sm:block text-[11px] text-zinc-400">المنصة الرسمية لطلاب كلية الهندسة</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-shrink-0">
             <Link
               href="/login?mode=register"
               onMouseEnter={playCyberHover}
               onClick={playCyberClick}
-              className="px-3.5 py-2 sm:px-4 sm:py-2.5 bg-[#1d2028] hover:bg-[#272b36] text-zinc-100 border border-white/[0.08] rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 active:scale-[0.98]"
+              className="px-3 py-2 sm:px-4 sm:py-2.5 bg-[#1d2028] hover:bg-[#272b36] text-zinc-100 border border-white/[0.08] rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98]"
             >
-              <UserPlus className="w-3.5 h-3.5 text-[#409CFF]" />
+              <UserPlus className="w-3.5 h-3.5 text-[#409CFF] flex-shrink-0" />
               <span>إنشاء حساب</span>
             </Link>
 
@@ -49,9 +49,9 @@ export default function HomePage() {
               href="/login?mode=login"
               onMouseEnter={playCyberHover}
               onClick={playCyberClick}
-              className="px-3.5 py-2 sm:px-5 sm:py-2.5 bg-[#0A84FF] hover:bg-[#2E96FF] text-white rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 active:scale-[0.98]"
+              className="px-3 py-2 sm:px-5 sm:py-2.5 bg-[#0A84FF] hover:bg-[#2E96FF] text-white rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98]"
             >
-              <LogIn className="w-3.5 h-3.5" />
+              <LogIn className="w-3.5 h-3.5 flex-shrink-0" />
               <span>تسجيل الدخول</span>
             </Link>
           </div>
