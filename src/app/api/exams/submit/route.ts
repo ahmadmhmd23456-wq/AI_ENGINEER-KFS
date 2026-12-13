@@ -28,6 +28,33 @@ export async function POST(req: NextRequest) {
           )
         : undefined;
 
+    if (authUser.role !== "ADMIN") {
+      const attempt = await prisma.examAttempt.findFirst({
+        where: { id: attemptId, userId: authUser.id },
+        include: { exam: { select: { subjectId: true } } },
+      });
+      if (!attempt) {
+        return NextResponse.json(
+          { error: "غير مصرح لهذه المحاولة" },
+          { status: 403, headers: NO_STORE_HEADERS }
+        );
+      }
+
+      const purchase = await prisma.purchase.findFirst({
+        where: {
+          userId: authUser.id,
+          subjectId: attempt.exam.subjectId,
+          status: "COMPLETED",
+        },
+      });
+      if (!purchase) {
+        return NextResponse.json(
+          { error: "الاشتراك غير مفعل لهذه المادة" },
+          { status: 403, headers: NO_STORE_HEADERS }
+        );
+      }
+    }
+
     // التصحيح وتحديد انتهاء الوقت يتم حصراً على السيرفر
     const result = await finalizeAndGradeAttempt(
       attemptId,
@@ -56,7 +83,9 @@ export async function POST(req: NextRequest) {
         .catch(() => {});
     }
 
-    const review = await getExamAttemptReview(attemptId, authUser.id);
+    const review = await getExamAttemptReview(attemptId, authUser.id, {
+      isAdmin: authUser.role === "ADMIN",
+    });
 
     return NextResponse.json(
       {

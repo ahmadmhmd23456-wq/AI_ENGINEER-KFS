@@ -596,15 +596,43 @@ export default function StudentExamPage({
       if (Object.keys(answersRef.current).length > 0) {
         saveNow();
       }
-    }, 450);
-
-    const autoSaveInterval = setInterval(saveNow, 12000);
+    }, 1500);
 
     return () => {
       clearTimeout(debounceSave);
-      clearInterval(autoSaveInterval);
     };
   }, [attemptId, answers, isFinished]);
+
+  useEffect(() => {
+    if (!attemptId || isFinished) return;
+    const syncTimer = setInterval(() => {
+      fetch("/api/exams/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        keepalive: true,
+        body: JSON.stringify({
+          attemptId: attemptIdRef.current || attemptId,
+          answers: answersRef.current,
+          tabSwitched: false,
+        }),
+      })
+        .then((res) => res.json())
+        .then((resData) => {
+          if (typeof resData?.remainingSeconds === "number") {
+            const serverRem = Math.max(0, Number(resData.remainingSeconds));
+            clientTargetEndTimeRef.current = performance.now() + serverRem * 1000;
+            setRemainingSeconds(serverRem);
+          }
+          if (resData?.timedOut) {
+            setTimedOutSubmitted(true);
+            setIsFinished(true);
+          }
+        })
+        .catch(() => {});
+    }, 25000);
+
+    return () => clearInterval(syncTimer);
+  }, [attemptId, isFinished]);
 
   // اختيار إجابة
   const handleSelectOption = (questionId: string, optionId: string) => {
@@ -846,40 +874,45 @@ export default function StudentExamPage({
                     تم الانتهاء من تصحيح الامتحان آلياً على السيرفر
                   </h2>
                   <p className="text-xs text-slate-400 leading-relaxed max-w-md">
-                    تم إغلاق نافذة الامتحان وحساب درجاتك بدقة. تجد بالأسفل تفاصيل كل سؤال مع إجابتك، الإجابة النموذجية الصحيحة، والشرح الهندسي التفصيلي لكل مسألة.
+                    {resultData?.reviewLocked
+                      ? resultData.reviewLockedReason ||
+                        "تم إغلاق نافذة الامتحان وحفظ درجتك. ستظهر تفاصيل الأسئلة بعد انتهاء الموعد العالمي للامتحان للجميع."
+                      : "تم إغلاق نافذة الامتحان وحساب درجاتك بدقة على الخادم. تجد بالأسفل تفاصيل إجاباتك ونتيجة كل سؤال."}
                   </p>
                 </div>
               </div>
 
-              {/* بطاقات الإحصائيات السريعة */}
-              <div className="grid grid-cols-3 gap-2.5 w-full md:w-auto">
-                <div className="p-3 rounded-2xl bg-slate-950/70 border border-emerald-500/20 text-center">
-                  <div className="text-xs font-bold text-emerald-400 mb-0.5 flex items-center justify-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>صحيحة</span>
+              {/* بطاقات الإحصائيات السريعة (تُخفى مؤقتاً أثناء انعقاد الامتحان للآخرين) */}
+              {!resultData?.reviewLocked && (
+                <div className="grid grid-cols-3 gap-2.5 w-full md:w-auto">
+                  <div className="p-3 rounded-2xl bg-slate-950/70 border border-emerald-500/20 text-center">
+                    <div className="text-xs font-bold text-emerald-400 mb-0.5 flex items-center justify-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>صحيحة</span>
+                    </div>
+                    <div className="text-xl font-black font-mono text-white">{correctCount}</div>
+                    <div className="text-[10px] text-slate-400">أسئلة</div>
                   </div>
-                  <div className="text-xl font-black font-mono text-white">{correctCount}</div>
-                  <div className="text-[10px] text-slate-400">أسئلة</div>
-                </div>
 
-                <div className="p-3 rounded-2xl bg-slate-950/70 border border-red-500/20 text-center">
-                  <div className="text-xs font-bold text-red-400 mb-0.5 flex items-center justify-center gap-1">
-                    <XCircle className="w-3.5 h-3.5" />
-                    <span>خاطئة</span>
+                  <div className="p-3 rounded-2xl bg-slate-950/70 border border-red-500/20 text-center">
+                    <div className="text-xs font-bold text-red-400 mb-0.5 flex items-center justify-center gap-1">
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>خاطئة</span>
+                    </div>
+                    <div className="text-xl font-black font-mono text-white">{wrongCount}</div>
+                    <div className="text-[10px] text-slate-400">أسئلة</div>
                   </div>
-                  <div className="text-xl font-black font-mono text-white">{wrongCount}</div>
-                  <div className="text-[10px] text-slate-400">أسئلة</div>
-                </div>
 
-                <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 text-center">
-                  <div className="text-xs font-bold text-slate-400 mb-0.5 flex items-center justify-center gap-1">
-                    <HelpCircle className="w-3.5 h-3.5" />
-                    <span>متروكة</span>
+                  <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 text-center">
+                    <div className="text-xs font-bold text-slate-400 mb-0.5 flex items-center justify-center gap-1">
+                      <HelpCircle className="w-3.5 h-3.5" />
+                      <span>متروكة</span>
+                    </div>
+                    <div className="text-xl font-black font-mono text-white">{unansweredCount}</div>
+                    <div className="text-[10px] text-slate-400">بدون إجابة</div>
                   </div>
-                  <div className="text-xl font-black font-mono text-white">{unansweredCount}</div>
-                  <div className="text-[10px] text-slate-400">بدون إجابة</div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* إشعار الواتساب وحفظ النتيجة */}
@@ -896,6 +929,21 @@ export default function StudentExamPage({
             </div>
           </div>
 
+          {resultData?.reviewLocked ? (
+            <div className="p-8 rounded-3xl bg-slate-900/70 border border-blue-500/25 text-center space-y-3">
+              <Lock className="w-9 h-9 text-blue-400 mx-auto" />
+              <h3 className="text-base font-bold text-white">تفاصيل الأسئلة محمية حتى انتهاء موعد الامتحان</h3>
+              <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
+                {resultData.reviewLockedReason}
+              </p>
+              {resultData.reviewLockedUntil && (
+                <p className="text-xs font-mono text-blue-300">
+                  موعد فتح المراجعة للجميع: {new Intl.DateTimeFormat("ar-EG", { timeZone: "Africa/Cairo", dateStyle: "medium", timeStyle: "short" }).format(new Date(resultData.reviewLockedUntil))}
+                </p>
+              )}
+            </div>
+          ) : (
+          <>
           {/* شريط الفلترة لاختيار الأسئلة */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
             <div className="flex items-center gap-2">
@@ -1074,6 +1122,8 @@ export default function StudentExamPage({
               })
             )}
           </div>
+          </>
+          )}
 
           {/* زر الرجوع في الأسفل */}
           <div className="pt-4 pb-8 flex items-center justify-center">

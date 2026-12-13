@@ -2,6 +2,7 @@ import crypto from "crypto";
 import prisma from "./prisma";
 import { sendExamResultWhatsApp } from "./whatsapp";
 import { getExamPdfPool } from "./exam-pdf";
+import { recordAuditEvent } from "./audit";
 
 // Seeded PRNG (Mulberry32) لتوليد أرقام عشوائية ثابتة بناءً على Seed
 function mulberry32(seed: number) {
@@ -51,6 +52,41 @@ function getEffectiveDueTime(attempt: {
     return new Date(windowEndMs);
   }
   return new Date(attemptDueMs);
+}
+
+function sanitizeSubmittedAnswers(
+  assignedQuestions: any[],
+  rawAnswers?: Record<string, string> | null
+): Record<string, string> {
+  if (!rawAnswers || typeof rawAnswers !== "object" || Array.isArray(rawAnswers)) {
+    return {};
+  }
+
+  const allowedQuestionOptions = new Map<string, Set<string>>();
+  for (const q of assignedQuestions || []) {
+    if (!q?.id) continue;
+    const optIds = new Set<string>();
+    if (Array.isArray(q.options)) {
+      for (const opt of q.options) {
+        if (typeof opt?.id === "string" && opt.id.trim()) {
+          optIds.add(opt.id.trim());
+        }
+      }
+    }
+    allowedQuestionOptions.set(String(q.id), optIds);
+  }
+
+  const clean: Record<string, string> = {};
+  for (const [qId, val] of Object.entries(rawAnswers)) {
+    const validOpts = allowedQuestionOptions.get(qId);
+    if (!validOpts || typeof val !== "string") continue;
+    const trimmed = val.trim().slice(0, 200);
+    if (!trimmed) continue;
+    if (validOpts.size === 0 || validOpts.has(trimmed)) {
+      clean[qId] = trimmed;
+    }
+  }
+  return clean;
 }
 
 /**
@@ -112,6 +148,25 @@ export async function startOrResumeExam(params: {
         review,
         message: "انتهى الوقت المحدد للامتحان على الساعة العالمية وتم تسليمه تلقائياً.",
       };
+    }
+
+    // منع فتح نفس المحاولة الجارية من متصفح أو جهاز مختلف لمنع مشاركة الجلسة أثناء الامتحان
+    if (
+      existingAttempt.userAgent &&
+      userAgent &&
+      existingAttempt.userAgent !== userAgent
+    ) {
+      await recordAuditEvent({
+        userId,
+        action: "EXAM_CONCURRENT_DEVICE_ATTEMPT",
+        ipAddress: ipAddress || "unknown",
+        userAgent,
+        reason: `محاولة فتح محاولة الامتحان (${exam.title}) من متصفح/جهاز مختلف أثناء انعقاد الامتحان`,
+      }).catch(() => {});
+
+      throw new Error(
+        "لا يمكن فتح نفس محاولة الامتحان من متصفح أو جهاز آخر أثناء انعقاد الامتحان."
+      );
     }
 
     // استئناف نفس المحاولة ونفس الأسئلة تماماً مع المزامنة مع الموعد العالمي
@@ -280,12 +335,16 @@ export async function autoSaveAttemptAnswers(params: {
     };
   }
 
-  const hasAnswersToUpdate = answers && Object.keys(answers).length > 0;
+  const assignedQuestions = Array.isArray(attempt.assignedQuestions)
+    ? (attempt.assignedQuestions as any[])
+    : [];
+  const sanitizedAnswers = sanitizeSubmittedAnswers(assignedQuestions, answers);
+  const hasAnswersToUpdate = Object.keys(sanitizedAnswers).length > 0;
   if (hasAnswersToUpdate || tabSwitched) {
     await prisma.examAttempt.update({
       where: { id: attemptId },
       data: {
-        ...(hasAnswersToUpdate ? { submittedAnswers: answers } : {}),
+        ...(hasAnswersToUpdate ? { submittedAnswers: sanitizedAnswers } : {}),
         tabSwitchCount: tabSwitched ? { increment: 1 } : undefined,
       },
     });
@@ -327,16 +386,18 @@ export async function finalizeAndGradeAttempt(
   const effectiveDueTime = getEffectiveDueTime(attempt);
   const dueMs = effectiveDueTime.getTime();
   const serverExpired = now.getTime() > dueMs;
-  const expiredBeyondGrace = now.getTime() > dueMs + 10_000;
+  const expiredBeyondGrace = now.getTime() > dueMs + 3_000;
 
-  // إذا انتهى وقت السيرفر بأكثر من مهلة الشبكة (10 ثوانٍ)، نرفض أي إجابات متأخرة ونصحح المحفوظ مسبقاً على السيرفر فقط
-  const answers =
-    !expiredBeyondGrace && finalAnswers
-      ? finalAnswers
-      : ((attempt.submittedAnswers as Record<string, string>) || {});
+  // جلب الأسئلة المخصصة للمحاولة وتصفية الإجابات ضد الخيارات الصالحة فقط
+  const assigned = (attempt.assignedQuestions as any[]) || [];
+  const rawSavedAnswers = (attempt.submittedAnswers as Record<string, string>) || {};
+  // إذا انتهى وقت السيرفر بأكثر من مهلة الشبكة القصيرة (3 ثوانٍ)، نرفض أي إجابات متأخرة ونصحح المحفوظ مسبقاً على السيرفر فقط
+  const answers = sanitizeSubmittedAnswers(
+    assigned,
+    !expiredBeyondGrace && finalAnswers ? finalAnswers : rawSavedAnswers
+  );
 
   // جلب الأسئلة الأصلية من قاعدة البيانات بمفاتيح الإجابات الصحيحة على السيرفر فقط
-  const assigned = attempt.assignedQuestions as any[];
   const questionIds = assigned.map((q) => q.id);
 
   const originalQuestions = await prisma.question.findMany({
@@ -363,8 +424,13 @@ export async function finalizeAndGradeAttempt(
 
   const isPassed = totalScore >= Number(attempt.exam.passMarks);
 
-  const finished = await prisma.examAttempt.update({
-    where: { id: attemptId },
+  // قفل ذري لمنع سباق التسليم المزدوج وتكرار التصحيح أو إشعارات الواتساب
+  const claim = await prisma.examAttempt.updateMany({
+    where: {
+      id: attemptId,
+      userId,
+      status: "IN_PROGRESS",
+    },
     data: {
       submittedAnswers: answers,
       score: totalScore,
@@ -374,6 +440,14 @@ export async function finalizeAndGradeAttempt(
       tabSwitchCount: incrementTabSwitch ? { increment: 1 } : undefined,
     },
   });
+
+  const finished = await prisma.examAttempt.findFirst({
+    where: { id: attemptId, userId },
+  });
+
+  if (!claim?.count) {
+    return finished || attempt;
+  }
 
   // إرسال رسالة واتساب فورية بالنتيجة للطالب
   if (attempt.user.phone) {
@@ -390,13 +464,17 @@ export async function finalizeAndGradeAttempt(
     }
   }
 
-  return finished;
+  return finished || attempt;
 }
 
 /**
  * جلب تفاصيل الامتحان الكاملة والإجابات النموذجية بعد انتهاء الوقت أو التسليم
  */
-export async function getExamAttemptReview(attemptId: string, userId: string) {
+export async function getExamAttemptReview(
+  attemptId: string,
+  userId: string,
+  options?: { isAdmin?: boolean }
+) {
   let attempt: any = await prisma.examAttempt.findFirst({
     where: { id: attemptId, userId },
     include: {
@@ -442,6 +520,53 @@ export async function getExamAttemptReview(attemptId: string, userId: string) {
   const assignedQuestions = (attempt.assignedQuestions as any[]) || [];
   const submittedAnswers = (attempt.submittedAnswers as Record<string, string>) || {};
   const questionIds = assignedQuestions.map((q: any) => q.id);
+
+  const windowEndMs = attempt.exam?.windowEndTime
+    ? new Date(attempt.exam.windowEndTime).getTime()
+    : 0;
+  const policy = attempt.exam?.showAnswersPolicy || "AFTER_WINDOW_CLOSES";
+  const isReviewLocked =
+    !options?.isAdmin &&
+    ((policy === "NEVER") ||
+      (policy !== "AFTER_SUBMIT" && Number.isFinite(windowEndMs) && now.getTime() < windowEndMs));
+
+  if (isReviewLocked) {
+    const fallbackTotalMarks =
+      assignedQuestions.reduce((sum: number, q: any) => sum + Number(q.points || 0), 0) ||
+      Number(attempt.exam.totalMarks || 10);
+    const score = Number(attempt.score || 0);
+    const percentage = fallbackTotalMarks > 0 ? Math.round((score / fallbackTotalMarks) * 100) : 0;
+
+    return {
+      attemptId: attempt.id,
+      examId: attempt.examId,
+      examTitle: attempt.exam.title,
+      subjectName: attempt.exam.subject?.name || "المادة",
+      durationMinutes: attempt.exam.durationMinutes,
+      windowStartTime: attempt.exam.windowStartTime,
+      windowEndTime: attempt.exam.windowEndTime,
+      totalMarks: fallbackTotalMarks,
+      passMarks: Number(attempt.exam.passMarks),
+      score,
+      percentage,
+      isPassed: attempt.isPassed ?? false,
+      status: attempt.status,
+      submittedAt: attempt.submittedAt,
+      startedAt: attempt.startedAt,
+      tabSwitchCount: attempt.tabSwitchCount,
+      totalQuestions: assignedQuestions.length,
+      correctCount: 0,
+      wrongCount: 0,
+      unansweredCount: 0,
+      reviewLocked: true,
+      reviewLockedUntil: attempt.exam.windowEndTime,
+      reviewLockedReason:
+        policy === "NEVER"
+          ? "تم إغلاق مراجعة الأسئلة لهذا الامتحان بناءً على إعدادات المدرس."
+          : "حفاظاً على نزاهة الامتحان ومنع تسريب الأسئلة، ستظهر تفاصيل المراجعة فور انتهاء الموعد العالمي للامتحان للجميع.",
+      reviewQuestions: [],
+    };
+  }
 
   // جلب الأسئلة الأصلية مع مفاتيح الإجابات والشرح
   const originalQuestions = await prisma.question.findMany({

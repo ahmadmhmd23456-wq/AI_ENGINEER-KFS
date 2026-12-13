@@ -205,25 +205,44 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // منع الغش: حظر حل الأسئلة أو تحليل الصور عبر هندكس أثناء وجود امتحان جارٍ للطالب
+      // منع الغش: حظر حل الأسئلة أو تحليل الصور عبر هندكس أثناء وجود امتحان جارٍ أو مفتوح حالياً لمواد الطالب
       if (authUser.role !== "ADMIN" && isAcademicQuestionMessage(messageText, Boolean(validImageDataUrl))) {
         const now = new Date();
-        const activeAttempt = await prisma.examAttempt.findFirst({
-          where: {
-            userId,
-            status: "IN_PROGRESS",
-            serverDueTime: { gt: now },
-            exam: {
-              windowEndTime: { gt: now },
+        const [activeAttempt, liveCourseExam] = await Promise.all([
+          prisma.examAttempt.findFirst({
+            where: {
+              userId,
+              status: "IN_PROGRESS",
+              serverDueTime: { gt: now },
+              exam: {
+                windowEndTime: { gt: now },
+              },
             },
-          },
-          select: { id: true, exam: { select: { title: true } } },
-        });
+            select: { id: true, exam: { select: { title: true } } },
+          }),
+          prisma.exam.findFirst({
+            where: {
+              isPublished: true,
+              windowStartTime: { lte: now },
+              windowEndTime: { gt: now },
+              subject: {
+                purchases: {
+                  some: {
+                    userId,
+                    status: "COMPLETED",
+                  },
+                },
+              },
+            },
+            select: { id: true, title: true },
+          }),
+        ]);
 
-        if (activeAttempt) {
+        const blockingExamTitle = activeAttempt?.exam?.title || liveCourseExam?.title;
+        if (activeAttempt || liveCourseExam) {
           return NextResponse.json(
             {
-              error: `ممنوع استخدام المساعد الذكي لحل الأسئلة أثناء امتحان "${activeAttempt.exam?.title || "جاري"}". أنهِ الامتحان أولاً.`,
+              error: `ممنوع استخدام المساعد الذكي لحل الأسئلة أثناء فترة انعقاد امتحان "${blockingExamTitle || "جاري"}". انتظر حتى انتهاء موعد الامتحان.`,
             },
             { status: 403, headers: NO_STORE_HEADERS }
           );

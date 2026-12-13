@@ -35,7 +35,9 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const review = await getExamAttemptReview(targetAttemptId, authUser.id);
+    const review = await getExamAttemptReview(targetAttemptId, authUser.id, {
+      isAdmin: authUser.role === "ADMIN",
+    });
     return NextResponse.json(review, { headers: NO_STORE_HEADERS });
   } catch (error: any) {
     console.error("Exam Review GET Error:", error);

@@ -238,6 +238,23 @@ const exams = {
     lesson: subjects.subj_owned.lessons[0],
     attempts: [],
   },
+  exam_window_policy: {
+    id: "exam_window_policy",
+    title: "امتحان إخفاء المراجعة حتى الغلق",
+    subjectId: "subj_owned",
+    isPublished: true,
+    maxAttempts: 1,
+    durationMinutes: 60,
+    passMarks: 5,
+    totalMarks: 10,
+    questionsToSelect: 2,
+    windowStartTime: new Date(Date.now() - 10 * 60 * 1000),
+    windowEndTime: new Date(Date.now() + 20 * 60 * 1000),
+    showAnswersPolicy: "AFTER_WINDOW_CLOSES",
+    subject: subjects.subj_owned,
+    lesson: subjects.subj_owned.lessons[0],
+    attempts: [],
+  },
 };
 
 const questionsBank = [
@@ -550,10 +567,39 @@ const prismaMock = {
     upsert: async () => ({}),
   },
   exam: {
-    findUnique: async ({ where }) => {
+    findUnique: async ({ where, include } = {}) => {
       const ex = exams[where.id];
       if (!ex) return null;
-      return { ...ex, attempts: [] };
+      const filterUserId = include?.attempts?.where?.userId;
+      const matchedAttempts =
+        filterUserId && ex.id !== "exam_owned"
+          ? Object.values(attempts).filter((a) => a.examId === ex.id && a.userId === filterUserId)
+          : [];
+      return { ...ex, attempts: matchedAttempts };
+    },
+    findFirst: async ({ where } = {}) => {
+      return (
+        Object.values(exams).find((ex) => {
+          if (where?.isPublished !== undefined && ex.isPublished !== where.isPublished) return false;
+          if (where?.windowStartTime?.lte && new Date(ex.windowStartTime) > new Date(where.windowStartTime.lte)) {
+            return false;
+          }
+          if (where?.windowEndTime?.gt && new Date(ex.windowEndTime) <= new Date(where.windowEndTime.gt)) {
+            return false;
+          }
+          if (where?.subject?.purchases?.some) {
+            const pWhere = where.subject.purchases.some;
+            const hasPurchase = purchases.some(
+              (p) =>
+                p.subjectId === ex.subjectId &&
+                (!pWhere.userId || p.userId === pWhere.userId) &&
+                (!pWhere.status || p.status === pWhere.status)
+            );
+            if (!hasPurchase) return false;
+          }
+          return true;
+        }) || null
+      );
     },
   },
   question: {
@@ -623,6 +669,20 @@ const prismaMock = {
         tabSwitchCount: data.tabSwitchCount?.increment ? (a.tabSwitchCount || 0) + 1 : a.tabSwitchCount,
       });
       return a;
+    },
+    updateMany: async ({ where, data }) => {
+      let count = 0;
+      for (const a of Object.values(attempts)) {
+        if (where?.id && a.id !== where.id) continue;
+        if (where?.userId && a.userId !== where.userId) continue;
+        if (where?.status && a.status !== where.status) continue;
+        Object.assign(a, {
+          ...data,
+          tabSwitchCount: data.tabSwitchCount?.increment ? (a.tabSwitchCount || 0) + 1 : a.tabSwitchCount,
+        });
+        count++;
+      }
+      return { count };
     },
     findMany: async ({ where, select } = {}) => {
       if (where?.role === "STUDENT" && Array.isArray(where?.OR)) {
@@ -1004,6 +1064,51 @@ test("Exam server timer enforces deadline: expired save closes attempt & submit 
   assert.equal(closedRes.status, 400);
   const closedData = await closedRes.json();
   assert.match(closedData.error, /انتهى موعد الامتحان/);
+
+  // Concurrent different-browser attempt on IN_PROGRESS exam_global_late is rejected
+  const diffBrowserReq = new Request("https://eng-academy.local/api/exams/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "user-agent": "Other-Phone-Browser/9.0" },
+    body: JSON.stringify({ examId: "exam_global_late" }),
+  });
+  const diffBrowserRes = await examStartRoute.POST(diffBrowserReq);
+  assert.equal(diffBrowserRes.status, 400);
+  const diffBrowserData = await diffBrowserRes.json();
+  assert.match(diffBrowserData.error, /متصفح أو جهاز آخر/);
+
+  // AFTER_WINDOW_CLOSES policy hides reviewQuestions & forged option IDs are stripped on submit
+  const policyStartRes = await examStartRoute.POST(
+    makeReq("/api/exams/start", "POST", { examId: "exam_window_policy" })
+  );
+  assert.equal(policyStartRes.status, 200);
+  const policyStartData = await policyStartRes.json();
+
+  const forgedSubmitRes = await examSubmitRoute.POST(
+    makeReq("/api/exams/submit", "POST", {
+      attemptId: policyStartData.attemptId,
+      answers: {
+        q_owned_1: "opt_b",
+        q_owned_2: "forged_invalid_option",
+        q_not_assigned: "opt_a",
+      },
+    })
+  );
+  assert.equal(forgedSubmitRes.status, 200);
+  const forgedSubmitData = await forgedSubmitRes.json();
+  assert.equal(forgedSubmitData.score, 5, "Only valid option on assigned question should be graded");
+  assert.equal(forgedSubmitData.review.reviewLocked, true);
+  assert.equal(forgedSubmitData.review.reviewQuestions.length, 0);
+
+  // Double-submit idempotency returns same score without re-grading
+  const doubleSubmitRes = await examSubmitRoute.POST(
+    makeReq("/api/exams/submit", "POST", {
+      attemptId: policyStartData.attemptId,
+      answers: { q_owned_1: "opt_b", q_owned_2: "opt_a" },
+    })
+  );
+  assert.equal(doubleSubmitRes.status, 200);
+  const doubleSubmitData = await doubleSubmitRes.json();
+  assert.equal(doubleSubmitData.score, 5, "Already submitted attempt must ignore subsequent submit answers");
 });
 
 test("Exam PDF extraction API enforces Admin-only auth, validates PDF magic bytes, and isolates exam PDF pool", async () => {
@@ -1200,7 +1305,7 @@ test("Admin student detail API enforces Admin auth and returns department, lesso
   assert.equal(detail.enrolledSubjects[0].id, "subj_owned");
   assert.equal(detail.enrolledSubjects[0].summary.completedVideos, 1);
   assert.equal(detail.enrolledSubjects[0].lessons[0].videos[0].status, "COMPLETED");
-  assert.equal(detail.enrolledSubjects[0].exams.length, 3);
+  assert.equal(detail.enrolledSubjects[0].exams.length, 4);
   assert.ok(detail.enrolledSubjects[0].exams.some((e) => e.id === "exam_owned"));
 });
 

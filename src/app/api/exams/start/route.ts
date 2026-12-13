@@ -76,6 +76,8 @@ export async function POST(req: NextRequest) {
         error.message.includes("الأسئلة") ||
         error.message.includes("نافذة") ||
         error.message.includes("موعد") ||
+        error.message.includes("متصفح") ||
+        error.message.includes("محاولة") ||
         error.message.includes("الساعة"))
         ? error.message
         : "فشل بدء الامتحان";
