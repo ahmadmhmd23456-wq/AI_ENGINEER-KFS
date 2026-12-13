@@ -94,20 +94,48 @@ export async function POST(req: NextRequest) {
       isPublished,
     } = body;
 
-    if (!subjectId || !title || !durationMinutes || !totalMarks || !questionsToSelect) {
-      return NextResponse.json({ error: "برجاء استكمال كافة حقول الامتحان المطلوبة" }, { status: 400 });
+    if (!subjectId || !title || !totalMarks || !questionsToSelect) {
+      return NextResponse.json(
+        { error: "برجاء استكمال كافة حقول الامتحان المطلوبة" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
     }
+
+    const parsedStart = windowStartTime ? new Date(windowStartTime) : new Date();
+    const parsedEnd = windowEndTime
+      ? new Date(windowEndTime)
+      : new Date(parsedStart.getTime() + (parseInt(durationMinutes, 10) || 60) * 60 * 1000);
+
+    if (Number.isNaN(parsedStart.getTime()) || Number.isNaN(parsedEnd.getTime())) {
+      return NextResponse.json(
+        { error: "تنسيق موعد بداية أو نهاية الامتحان غير صالح" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    if (parsedEnd.getTime() <= parsedStart.getTime()) {
+      return NextResponse.json(
+        { error: "يجب أن يكون موعد غلق الامتحان بعد موعد بدايته." },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    // حساب المدة الإجمالية تلقائياً من الساعة العالمية للامتحان (من البداية للنهاية)
+    const computedDurationMinutes = Math.max(
+      1,
+      Math.round((parsedEnd.getTime() - parsedStart.getTime()) / 60000)
+    );
 
     const data: any = {
       subjectId,
       title,
       description,
-      durationMinutes: parseInt(durationMinutes),
+      durationMinutes: computedDurationMinutes,
       totalMarks: parseFloat(totalMarks),
       passMarks: parseFloat(passMarks || totalMarks / 2),
       questionsToSelect: parseInt(questionsToSelect),
-      windowStartTime: new Date(windowStartTime || Date.now()),
-      windowEndTime: new Date(windowEndTime || Date.now() + 86400000),
+      windowStartTime: parsedStart,
+      windowEndTime: parsedEnd,
       showAnswersPolicy: showAnswersPolicy || "AFTER_WINDOW_CLOSES",
       isPublished: isPublished !== undefined ? isPublished : true,
     };
@@ -115,6 +143,11 @@ export async function POST(req: NextRequest) {
     let exam;
     if (id) {
       exam = await prisma.exam.update({ where: { id }, data });
+      // مزامنة المحاولات الجارية فوراً لتلتزم بالموعد العالمي المحدّث
+      await prisma.examAttempt.updateMany({
+        where: { examId: id, status: "IN_PROGRESS" },
+        data: { serverDueTime: parsedEnd },
+      });
     } else {
       exam = await prisma.exam.create({ data });
     }

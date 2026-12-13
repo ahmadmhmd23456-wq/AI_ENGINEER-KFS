@@ -72,7 +72,11 @@ export async function POST(req: NextRequest) {
     console.error("Start Exam Error:", error);
     const safeMsg =
       error?.message &&
-      (error.message.includes("الامتحان") || error.message.includes("الأسئلة") || error.message.includes("نافذة"))
+      (error.message.includes("الامتحان") ||
+        error.message.includes("الأسئلة") ||
+        error.message.includes("نافذة") ||
+        error.message.includes("موعد") ||
+        error.message.includes("الساعة"))
         ? error.message
         : "فشل بدء الامتحان";
     return NextResponse.json({ error: safeMsg }, { status: 400, headers: NO_STORE_HEADERS });

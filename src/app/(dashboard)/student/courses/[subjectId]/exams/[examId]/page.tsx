@@ -462,11 +462,29 @@ export default function StudentExamPage({
     }
   };
 
-  // تنسيق الوقت
+  // تنسيق الوقت (يدعم الساعات في المواعيد الطويلة)
   const formatTime = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
+    const safeSecs = Math.max(0, Math.floor(secs));
+    const h = Math.floor(safeSecs / 3600);
+    const m = Math.floor((safeSecs % 3600) / 60);
+    const s = safeSecs % 60;
+    if (h > 0) {
+      return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+    }
     return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+  };
+
+  const formatGlobalClosingClock = (dueDate: Date | null) => {
+    if (!dueDate || Number.isNaN(dueDate.getTime())) return null;
+    try {
+      return new Intl.DateTimeFormat("ar-EG", {
+        timeZone: "Africa/Cairo",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(dueDate);
+    } catch {
+      return null;
+    }
   };
 
   if (loading && !attemptId && !isFinished) {
@@ -551,8 +569,8 @@ export default function StudentExamPage({
             <div className="p-4 rounded-2xl bg-amber-950/50 border border-amber-500/40 text-amber-200 text-xs flex items-center gap-3">
               <Clock className="w-5 h-5 text-amber-400 flex-shrink-0" />
               <div>
-                <div className="font-bold text-amber-300 mb-0.5">انتهى وقت الامتحان!</div>
-                <div>تم تسليم وتصحيح الأسئلة التي قمت بحلها فقط تلقائياً، واحتساب الأسئلة المتروكة بدون إجابة.</div>
+                <div className="font-bold text-amber-300 mb-0.5">انتهى الموعد العالمي المحدد للامتحان!</div>
+                <div>تم إغلاق الامتحان في الموعد الموحد للجميع، وتم تسليم وتصحيح الأسئلة التي قمت بحلها فقط تلقائياً.</div>
               </div>
             </div>
           )}
@@ -931,16 +949,23 @@ export default function StudentExamPage({
           </div>
         </div>
 
-        {/* المؤقت السيرفري العكسي */}
-        <div
-          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl font-mono text-sm font-bold border transition-all ${
-            remainingSeconds <= 300
-              ? "bg-red-500/20 text-red-400 border-red-500/40 animate-pulse"
-              : "bg-slate-950 text-white border-slate-800"
-          }`}
-        >
-          <Clock className="w-4 h-4 text-blue-400" />
-          <span dir="ltr">{formatTime(remainingSeconds)}</span>
+        {/* المؤقت المتزامن مع الساعة العالمية للامتحان */}
+        <div className="flex items-center gap-2">
+          <div
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl font-mono text-sm font-bold border transition-all ${
+              remainingSeconds <= 300
+                ? "bg-red-500/20 text-red-400 border-red-500/40 animate-pulse"
+                : "bg-slate-950 text-white border-slate-800"
+            }`}
+          >
+            <Clock className="w-4 h-4 text-blue-400" />
+            <span dir="ltr">{formatTime(remainingSeconds)}</span>
+          </div>
+          {formatGlobalClosingClock(serverDueTime) && (
+            <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300">
+              يغلق للجميع: {formatGlobalClosingClock(serverDueTime)}
+            </span>
+          )}
         </div>
 
         {/* مؤشر الحفظ التلقائي وزر التسليم */}

@@ -197,8 +197,42 @@ const exams = {
     passMarks: 5,
     totalMarks: 10,
     questionsToSelect: 2,
-    windowStartTime: new Date("2024-01-01"),
-    windowEndTime: new Date("2028-01-01"),
+    windowStartTime: new Date(Date.now() - 60_000),
+    windowEndTime: new Date(Date.now() + 30 * 60 * 1000),
+    showAnswersPolicy: "AFTER_SUBMIT",
+    subject: subjects.subj_owned,
+    lesson: subjects.subj_owned.lessons[0],
+    attempts: [],
+  },
+  exam_global_late: {
+    id: "exam_global_late",
+    title: "امتحان بالساعة العالمية",
+    subjectId: "subj_owned",
+    isPublished: true,
+    maxAttempts: 1,
+    durationMinutes: 60,
+    passMarks: 5,
+    totalMarks: 10,
+    questionsToSelect: 2,
+    windowStartTime: new Date(Date.now() - 50 * 60 * 1000),
+    windowEndTime: new Date(Date.now() + 10 * 60 * 1000),
+    showAnswersPolicy: "AFTER_SUBMIT",
+    subject: subjects.subj_owned,
+    lesson: subjects.subj_owned.lessons[0],
+    attempts: [],
+  },
+  exam_closed: {
+    id: "exam_closed",
+    title: "امتحان منتهي الموعد العالمي",
+    subjectId: "subj_owned",
+    isPublished: true,
+    maxAttempts: 1,
+    durationMinutes: 60,
+    passMarks: 5,
+    totalMarks: 10,
+    questionsToSelect: 1,
+    windowStartTime: new Date(Date.now() - 120 * 60 * 1000),
+    windowEndTime: new Date(Date.now() - 5 * 60 * 1000),
     showAnswersPolicy: "AFTER_SUBMIT",
     subject: subjects.subj_owned,
     lesson: subjects.subj_owned.lessons[0],
@@ -925,6 +959,29 @@ test("Exam server timer enforces deadline: expired save closes attempt & submit 
   assert.equal(saveData.remainingSeconds, 0);
   assert.equal(attempts.att_expired.status, "TIMED_OUT");
   assert.equal(attempts.att_expired.score, 5, "Server must ignore late answer q_owned_2=opt_a after serverDueTime");
+
+  // Global clock scheduling: student entering 50m into a 60m exam gets only the remaining 10m until global windowEndTime
+  const lateStartRes = await examStartRoute.POST(
+    makeReq("/api/exams/start", "POST", { examId: "exam_global_late" })
+  );
+  assert.equal(lateStartRes.status, 200);
+  const lateStartData = await lateStartRes.json();
+  assert.ok(
+    lateStartData.remainingSeconds > 540 && lateStartData.remainingSeconds <= 600,
+    `Expected <=600s until global windowEndTime, got ${lateStartData.remainingSeconds}`
+  );
+  assert.equal(
+    new Date(lateStartData.serverDueTime).getTime(),
+    exams.exam_global_late.windowEndTime.getTime()
+  );
+
+  // Starting an exam after global windowEndTime is rejected
+  const closedRes = await examStartRoute.POST(
+    makeReq("/api/exams/start", "POST", { examId: "exam_closed" })
+  );
+  assert.equal(closedRes.status, 400);
+  const closedData = await closedRes.json();
+  assert.match(closedData.error, /انتهى موعد الامتحان/);
 });
 
 test("Exam PDF extraction API enforces Admin-only auth, validates PDF magic bytes, and isolates exam PDF pool", async () => {
@@ -1121,8 +1178,8 @@ test("Admin student detail API enforces Admin auth and returns department, lesso
   assert.equal(detail.enrolledSubjects[0].id, "subj_owned");
   assert.equal(detail.enrolledSubjects[0].summary.completedVideos, 1);
   assert.equal(detail.enrolledSubjects[0].lessons[0].videos[0].status, "COMPLETED");
-  assert.equal(detail.enrolledSubjects[0].exams.length, 1);
-  assert.equal(detail.enrolledSubjects[0].exams[0].id, "exam_owned");
+  assert.equal(detail.enrolledSubjects[0].exams.length, 3);
+  assert.ok(detail.enrolledSubjects[0].exams.some((e) => e.id === "exam_owned"));
 });
 
 test("AI Companion academic solver mode detects engineering questions and safely parses LaTeX JSON", () => {

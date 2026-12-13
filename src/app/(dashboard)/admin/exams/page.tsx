@@ -24,6 +24,27 @@ import {
 import LatexRenderer from "@/components/common/LatexRenderer";
 import { splitPdfForUpload } from "@/lib/pdf-client-splitter";
 
+function toLocalDatetimeInput(value: Date | string): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function formatExamClock(value: Date | string): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "—";
+  try {
+    return new Intl.DateTimeFormat("ar-EG", {
+      timeZone: "Africa/Cairo",
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(date);
+  } catch {
+    return date.toLocaleString("ar-EG");
+  }
+}
+
 export default function AdminExamsPage() {
   const [exams, setExams] = useState<any[]>([]);
   const [subjects, setSubjects] = useState<any[]>([]);
@@ -33,19 +54,20 @@ export default function AdminExamsPage() {
   const [activeTab, setActiveTab] = useState<"EXAMS" | "BANK">("EXAMS");
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState("");
 
-  // مودال إنشاء امتحان
+  // مودال إنشاء أو تعديل امتحان
   const [isExamModalOpen, setIsExamModalOpen] = useState(false);
-  const [examForm, setExamForm] = useState({
+  const [editingExamId, setEditingExamId] = useState<string | null>(null);
+  const [examForm, setExamForm] = useState(() => ({
     subjectId: "",
     title: "",
     description: "",
-    durationMinutes: "20",
+    durationMinutes: "60",
     totalMarks: "10",
     passMarks: "5",
     questionsToSelect: "5",
-    windowStartTime: new Date().toISOString().slice(0, 16),
-    windowEndTime: new Date(Date.now() + 48 * 3600 * 1000).toISOString().slice(0, 16),
-  });
+    windowStartTime: toLocalDatetimeInput(new Date()),
+    windowEndTime: toLocalDatetimeInput(new Date(Date.now() + 60 * 60 * 1000)),
+  }));
   const [examQuestionSource, setExamQuestionSource] = useState<"PDF" | "BANK">("PDF");
   const [examPdfFile, setExamPdfFile] = useState<File | null>(null);
   const [examPdfExtractMode, setExamPdfExtractMode] = useState<"ALL" | "COUNT">("ALL");
@@ -239,10 +261,26 @@ export default function AdminExamsPage() {
 
   const handleCreateExam = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (examQuestionSource === "PDF" && !examPdfFile) {
+    if (!editingExamId && examQuestionSource === "PDF" && !examPdfFile) {
       alert("يرجى اختيار ملف PDF للمادة لاستخراج أسئلة الامتحان منه، أو التبديل إلى بنك الأسئلة الحالي.");
       return;
     }
+
+    const startDate = new Date(examForm.windowStartTime);
+    const endDate = new Date(examForm.windowEndTime);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      alert("يرجى تحديد موعد صحيح لبداية ونهاية الامتحان.");
+      return;
+    }
+    if (endDate.getTime() <= startDate.getTime()) {
+      alert("يجب أن يكون موعد غلق الامتحان بعد موعد بدايته.");
+      return;
+    }
+
+    const computedDurationMinutes = Math.max(
+      1,
+      Math.round((endDate.getTime() - startDate.getTime()) / 60000)
+    );
 
     setIsSubmittingExam(true);
     setPdfFeedbackMessage(null);
@@ -250,17 +288,28 @@ export default function AdminExamsPage() {
       const res = await fetch("/api/admin/exams", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(examForm),
+        body: JSON.stringify({
+          ...(editingExamId ? { id: editingExamId } : {}),
+          subjectId: examForm.subjectId,
+          title: examForm.title,
+          description: examForm.description,
+          totalMarks: examForm.totalMarks,
+          passMarks: examForm.passMarks,
+          questionsToSelect: examForm.questionsToSelect,
+          durationMinutes: String(computedDurationMinutes),
+          windowStartTime: startDate.toISOString(),
+          windowEndTime: endDate.toISOString(),
+        }),
       });
 
       const created = await res.json().catch(() => ({}));
       if (!res.ok) {
-        alert(created.error || "فشل إنشاء الامتحان");
+        alert(created.error || "فشل حفظ الامتحان");
         setIsSubmittingExam(false);
         return;
       }
 
-      if (examQuestionSource === "PDF" && examPdfFile && created?.exam?.id) {
+      if (!editingExamId && examQuestionSource === "PDF" && examPdfFile && created?.exam?.id) {
         try {
           const minPool = Math.max(Number(examForm.questionsToSelect || 5), 5);
           const count = Math.max(parseInt(examPdfPoolCount, 10) || minPool * 2, minPool);
@@ -277,9 +326,12 @@ export default function AdminExamsPage() {
           setPdfProgressText(null);
           alert(`تم إنشاء الامتحان بنجاح، لكن تعذر استخراج الأسئلة من PDF: ${pdfErr?.message || ""}`);
         }
+      } else if (editingExamId) {
+        setPdfFeedbackMessage("تم تحديث موعد وبيانات الامتحان بنجاح ومزامنة المحاولات الجارية بالساعة العالمية.");
       }
 
       setExamPdfFile(null);
+      setEditingExamId(null);
       setIsExamModalOpen(false);
       fetchExamsData();
     } catch {
@@ -385,7 +437,24 @@ export default function AdminExamsPage() {
           </button>
 
           <button
-            onClick={() => setIsExamModalOpen(true)}
+            onClick={() => {
+              setEditingExamId(null);
+              setExamPdfFile(null);
+              const now = new Date();
+              setExamForm((prev) => ({
+                ...prev,
+                subjectId: prev.subjectId || subjects[0]?.id || "",
+                title: "",
+                description: "",
+                durationMinutes: "60",
+                totalMarks: "10",
+                passMarks: "5",
+                questionsToSelect: "5",
+                windowStartTime: toLocalDatetimeInput(now),
+                windowEndTime: toLocalDatetimeInput(new Date(now.getTime() + 60 * 60 * 1000)),
+              }));
+              setIsExamModalOpen(true);
+            }}
             className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-lg shadow-blue-600/25"
           >
             <Plus className="w-4 h-4" />
@@ -480,10 +549,10 @@ export default function AdminExamsPage() {
                       {exam.description || "امتحان عشوائي بمحاولة واحدة ونافذة دخول محددة ومؤقت سيرفري."}
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 pt-0.5">
                       <span className="flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5 text-blue-400" />
-                        <span>المدة: {exam.durationMinutes} دقيقة</span>
+                        <span>إجمالي الموعد: {exam.durationMinutes} دقيقة (بالساعة العالمية)</span>
                       </span>
                       <span>•</span>
                       <span className="flex items-center gap-1.5">
@@ -491,8 +560,11 @@ export default function AdminExamsPage() {
                         <span>سحب {exam.questionsToSelect} أسئلة عشوائية</span>
                       </span>
                       <span>•</span>
-                      <span className="flex items-center gap-1.5 font-mono text-[11px]">
-                        <span>حتى: {new Date(exam.windowEndTime).toLocaleDateString("ar-EG")}</span>
+                      <span className="flex items-center gap-1.5 font-mono text-[11px] text-emerald-300">
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>
+                          يفتح: {formatExamClock(exam.windowStartTime)} ← يغلق للجميع: {formatExamClock(exam.windowEndTime)}
+                        </span>
                       </span>
                       {exam.pdfPool && (
                         <>
@@ -527,6 +599,30 @@ export default function AdminExamsPage() {
                       <span className="text-[10px] text-slate-400">المتوسط</span>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingExamId(exam.id);
+                      setExamPdfFile(null);
+                      setExamForm({
+                        subjectId: exam.subjectId,
+                        title: exam.title,
+                        description: exam.description || "",
+                        durationMinutes: String(exam.durationMinutes || 60),
+                        totalMarks: String(exam.totalMarks || 10),
+                        passMarks: String(exam.passMarks || 5),
+                        questionsToSelect: String(exam.questionsToSelect || 5),
+                        windowStartTime: toLocalDatetimeInput(exam.windowStartTime),
+                        windowEndTime: toLocalDatetimeInput(exam.windowEndTime),
+                      });
+                      setIsExamModalOpen(true);
+                    }}
+                    className="py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-blue-400" />
+                    <span>تعديل الموعد</span>
+                  </button>
 
                   <button
                     type="button"
@@ -730,18 +826,40 @@ export default function AdminExamsPage() {
         </div>
       )}
 
-      {/* مودال إنشاء امتحان جديد */}
-      {isExamModalOpen && (
+      {/* مودال إنشاء أو تعديل امتحان */}
+      {isExamModalOpen && (() => {
+        const startMs = new Date(examForm.windowStartTime).getTime();
+        const endMs = new Date(examForm.windowEndTime).getTime();
+        const computedMinutes =
+          Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
+            ? Math.max(1, Math.round((endMs - startMs) / 60000))
+            : 0;
+
+        const applyQuickWindowMinutes = (mins: number) => {
+          const base = Number.isFinite(startMs) ? startMs : Date.now();
+          setExamForm((prev) => ({
+            ...prev,
+            windowStartTime: Number.isFinite(startMs) ? prev.windowStartTime : toLocalDatetimeInput(new Date(base)),
+            windowEndTime: toLocalDatetimeInput(new Date(base + mins * 60 * 1000)),
+          }));
+        };
+
+        return (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
             <button
-              onClick={() => setIsExamModalOpen(false)}
+              onClick={() => {
+                setIsExamModalOpen(false);
+                setEditingExamId(null);
+              }}
               className="absolute top-5 left-5 text-slate-400 hover:text-white"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <h3 className="text-base font-bold text-white mb-4">إنشاء امتحان جديد للمادة</h3>
+            <h3 className="text-base font-bold text-white mb-4">
+              {editingExamId ? "تعديل موعد وبيانات الامتحان" : "إنشاء امتحان جديد للمادة"}
+            </h3>
 
             <form onSubmit={handleCreateExam} className="space-y-4 text-xs">
               <div>
@@ -771,17 +889,7 @@ export default function AdminExamsPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-slate-300 font-medium mb-1">المدة (بالدقائق):</label>
-                  <input
-                    type="number"
-                    required
-                    value={examForm.durationMinutes}
-                    onChange={(e) => setExamForm({ ...examForm, durationMinutes: e.target.value })}
-                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl font-mono text-white focus:outline-none focus:border-blue-500"
-                  />
-                </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-300 font-medium mb-1">إجمالي الدرجات:</label>
                   <input
@@ -804,28 +912,63 @@ export default function AdminExamsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-300 font-medium mb-1">بداية نافذة الدخول:</label>
-                  <input
-                    type="datetime-local"
-                    value={examForm.windowStartTime}
-                    onChange={(e) => setExamForm({ ...examForm, windowStartTime: e.target.value })}
-                    className="w-full p-2 bg-slate-950 border border-slate-800 rounded-xl text-white focus:outline-none focus:border-blue-500"
-                  />
+              <div className="p-3.5 bg-blue-950/25 border border-blue-500/30 rounded-2xl space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-blue-300 flex items-center gap-1.5">
+                    <Clock className="w-4 h-4" />
+                    <span>توقيت الامتحان بالساعة العالمية (موحد للجميع)</span>
+                  </span>
+                  {computedMinutes > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-blue-500/20 border border-blue-500/30 text-blue-200 font-mono text-[10px] font-bold">
+                      {computedMinutes} دقيقة
+                    </span>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-slate-300 font-medium mb-1">نهاية نافذة الدخول:</label>
-                  <input
-                    type="datetime-local"
-                    value={examForm.windowEndTime}
-                    onChange={(e) => setExamForm({ ...examForm, windowEndTime: e.target.value })}
-                    className="w-full p-2 bg-slate-950 border border-slate-800 rounded-xl text-white focus:outline-none focus:border-blue-500"
-                  />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-300 font-medium mb-1">موعد فتح الامتحان:</label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={examForm.windowStartTime}
+                      onChange={(e) => setExamForm({ ...examForm, windowStartTime: e.target.value })}
+                      className="w-full p-2 bg-slate-950 border border-slate-800 rounded-xl text-white focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-medium mb-1">موعد غلق الامتحان للجميع:</label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={examForm.windowEndTime}
+                      onChange={(e) => setExamForm({ ...examForm, windowEndTime: e.target.value })}
+                      className="w-full p-2 bg-slate-950 border border-slate-800 rounded-xl text-white focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
                 </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] text-slate-400 ml-1">ضبط سريع من وقت البداية:</span>
+                  {[30, 45, 60, 90, 120].map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => applyQuickWindowMinutes(mins)}
+                      className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-blue-600/25 border border-slate-700 hover:border-blue-500/40 text-[10px] text-slate-200 font-mono transition-colors"
+                    >
+                      +{mins} د
+                    </button>
+                  ))}
+                </div>
+
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  يبدأ الامتحان وينتهي حسب <strong className="text-white">الساعة العالمية للخادم</strong>؛ يُغلق تلقائياً لدى جميع الطلاب في موعد الغلق المحدد أياً كان وقت دخول الطالب.
+                </p>
               </div>
 
-              {/* خيار تحديد مصدر أسئلة الامتحان: رفع PDF للمادة أو استخدام بنك الأسئلة الحالي */}
+              {/* خيار تحديد مصدر أسئلة الامتحان عند الإنشاء فقط */}
+              {!editingExamId && (
               <div className="space-y-2.5">
                 <label className="block text-slate-300 font-bold">مصدر أسئلة الامتحان:</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -937,12 +1080,16 @@ export default function AdminExamsPage() {
                   </div>
                 )}
               </div>
+              )}
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   disabled={isSubmittingExam}
-                  onClick={() => setIsExamModalOpen(false)}
+                  onClick={() => {
+                    setIsExamModalOpen(false);
+                    setEditingExamId(null);
+                  }}
                   className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-medium disabled:opacity-50"
                 >
                   إلغاء
@@ -955,9 +1102,11 @@ export default function AdminExamsPage() {
                   {isSubmittingExam && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
                   <span>
                     {isSubmittingExam
-                      ? examQuestionSource === "PDF" && examPdfFile
+                      ? !editingExamId && examQuestionSource === "PDF" && examPdfFile
                         ? "جاري حفظ الامتحان وتحليل الـ PDF..."
                         : "جاري الحفظ..."
+                      : editingExamId
+                      ? "حفظ الموعد والتعديلات"
                       : "حفظ ونشر الامتحان"}
                   </span>
                 </button>
@@ -965,7 +1114,8 @@ export default function AdminExamsPage() {
             </form>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* مودال رفع PDF لامتحان قائم */}
       {pdfUploadExam && (

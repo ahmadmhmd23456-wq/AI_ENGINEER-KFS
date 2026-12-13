@@ -128,7 +128,10 @@ export async function GET(
       );
     }
 
-    return NextResponse.json(subject, { headers: NO_STORE_HEADERS });
+    return NextResponse.json(
+      { ...subject, serverNow: now.toISOString() },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("Subject Content GET Error:", error);
     return NextResponse.json(

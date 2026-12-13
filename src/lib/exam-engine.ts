@@ -23,6 +23,36 @@ function seededShuffle<T>(array: T[], randomFn: () => number): T[] {
   return arr;
 }
 
+function formatCairoDateTime(date: Date): string {
+  try {
+    return new Intl.DateTimeFormat("ar-EG", {
+      timeZone: "Africa/Cairo",
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(date);
+  } catch {
+    return date.toISOString();
+  }
+}
+
+function getEffectiveDueTime(attempt: {
+  serverDueTime: Date | string;
+  exam?: { windowEndTime?: Date | string } | null;
+}): Date {
+  const attemptDueMs = new Date(attempt.serverDueTime).getTime();
+  const windowEndMs = attempt.exam?.windowEndTime
+    ? new Date(attempt.exam.windowEndTime).getTime()
+    : NaN;
+
+  if (Number.isFinite(windowEndMs) && Number.isFinite(attemptDueMs)) {
+    return new Date(Math.min(attemptDueMs, windowEndMs));
+  }
+  if (Number.isFinite(windowEndMs)) {
+    return new Date(windowEndMs);
+  }
+  return new Date(attemptDueMs);
+}
+
 /**
  * بدء محاولة امتحان جديدة للطالب أو استئناف محاولته الجارية
  */
@@ -49,6 +79,8 @@ export async function startOrResumeExam(params: {
   }
 
   const now = new Date();
+  const globalStartTime = new Date(exam.windowStartTime);
+  const globalEndTime = new Date(exam.windowEndTime);
 
   // 1. فحص هل لدى الطالب محاولة سابقة؟
   const existingAttempt = exam.attempts[0];
@@ -64,8 +96,13 @@ export async function startOrResumeExam(params: {
       };
     }
 
-    // إذا كانت المحاولة جارية، نفحص هل انتهى وقت السيرفر؟
-    if (now > new Date(existingAttempt.serverDueTime)) {
+    const effectiveDueTime = getEffectiveDueTime({
+      serverDueTime: existingAttempt.serverDueTime,
+      exam,
+    });
+
+    // إذا كانت المحاولة جارية، نفحص هل انتهى الموعد العالمي للامتحان؟
+    if (now >= effectiveDueTime) {
       // تسليم تلقائي لانتهاء الوقت
       const finishedAttempt = await finalizeAndGradeAttempt(existingAttempt.id, userId, true);
       const review = await getExamAttemptReview(finishedAttempt.id, userId);
@@ -73,14 +110,14 @@ export async function startOrResumeExam(params: {
         isFinished: true,
         attempt: finishedAttempt,
         review,
-        message: "انتهى الوقت المخصص للامتحان وتم تسليمه تلقائياً.",
+        message: "انتهى الوقت المحدد للامتحان على الساعة العالمية وتم تسليمه تلقائياً.",
       };
     }
 
-    // استئناف نفس المحاولة ونفس الأسئلة تماماً
+    // استئناف نفس المحاولة ونفس الأسئلة تماماً مع المزامنة مع الموعد العالمي
     const remainingSeconds = Math.max(
       0,
-      Math.floor((new Date(existingAttempt.serverDueTime).getTime() - now.getTime()) / 1000)
+      Math.floor((effectiveDueTime.getTime() - now.getTime()) / 1000)
     );
 
     return {
@@ -90,20 +127,24 @@ export async function startOrResumeExam(params: {
       savedAnswers: existingAttempt.submittedAnswers || {},
       remainingSeconds,
       tabSwitchCount: existingAttempt.tabSwitchCount,
-      serverDueTime: existingAttempt.serverDueTime,
+      serverDueTime: effectiveDueTime,
+      windowStartTime: globalStartTime,
+      windowEndTime: globalEndTime,
       serverNow: now.toISOString(),
     };
   }
 
-  // 2. فحص نافذة دخول الامتحان
-  if (now < new Date(exam.windowStartTime)) {
+  // 2. فحص موعد الامتحان على الساعة العالمية (خادم السيرفر)
+  if (now < globalStartTime) {
     throw new Error(
-      `لم يحن موعد فتح الامتحان بعد. يفتح في: ${new Date(exam.windowStartTime).toLocaleString("ar-EG")}`
+      `لم يحن موعد بدء الامتحان بعد. يبدأ بالساعة العالمية (توقيت مصر): ${formatCairoDateTime(globalStartTime)}`
     );
   }
 
-  if (now > new Date(exam.windowEndTime)) {
-    throw new Error("انتهت نافذة الدخول المسموح بها لهذا الامتحان.");
+  if (now >= globalEndTime) {
+    throw new Error(
+      `انتهى موعد الامتحان المحدد (بالساعة العالمية). أغلق في: ${formatCairoDateTime(globalEndTime)}`
+    );
   }
 
   // 3. جلب بنك أسئلة الامتحان (من ملف الـ PDF المرفوع للامتحان إن وُجد، وإلا فمن بنك المادة بالكامل)
@@ -155,8 +196,8 @@ export async function startOrResumeExam(params: {
     };
   });
 
-  // حساب وقت انتهاء السيرفر (Duration)
-  const serverDueTime = new Date(Date.now() + exam.durationMinutes * 60 * 1000);
+  // وقت انتهاء الامتحان موحد للجميع حسب الساعة العالمية (windowEndTime) وليس من وقت دخول الطالب
+  const serverDueTime = globalEndTime;
 
   // 5. إنشاء محاولة الطالب في قاعدة البيانات (محاولة واحدة فقط وفريدة)
   const newAttempt = await prisma.examAttempt.create({
@@ -184,6 +225,8 @@ export async function startOrResumeExam(params: {
     remainingSeconds,
     tabSwitchCount: 0,
     serverDueTime,
+    windowStartTime: globalStartTime,
+    windowEndTime: globalEndTime,
     serverNow: new Date(nowMs).toISOString(),
   };
 }
@@ -199,8 +242,13 @@ export async function autoSaveAttemptAnswers(params: {
 }) {
   const { attemptId, userId, answers, tabSwitched } = params;
 
-  const attempt = await prisma.examAttempt.findFirst({
+  const attempt: any = await prisma.examAttempt.findFirst({
     where: { id: attemptId, userId },
+    include: {
+      exam: {
+        select: { windowEndTime: true },
+      },
+    },
   });
 
   if (!attempt || attempt.status !== "IN_PROGRESS") {
@@ -214,20 +262,21 @@ export async function autoSaveAttemptAnswers(params: {
   }
 
   const now = new Date();
+  const effectiveDueTime = getEffectiveDueTime(attempt);
   const remainingSeconds = Math.max(
     0,
-    Math.floor((new Date(attempt.serverDueTime).getTime() - now.getTime()) / 1000)
+    Math.floor((effectiveDueTime.getTime() - now.getTime()) / 1000)
   );
 
-  // فحص الوقت على السيرفر؛ إذا انتهى الوقت يغلق السيرفر المحاولة ويصحح المحفوظ تلقائياً
-  if (now > new Date(attempt.serverDueTime)) {
+  // فحص الوقت على السيرفر؛ إذا انتهى الموعد العالمي يغلق السيرفر المحاولة ويصحح المحفوظ تلقائياً
+  if (now >= effectiveDueTime) {
     await finalizeAndGradeAttempt(attemptId, userId, true);
     return {
       success: false,
       timedOut: true,
       remainingSeconds: 0,
       serverNow: now.toISOString(),
-      error: "انتهى الوقت المسموح على الخادم وتم تسليم الامتحان تلقائياً.",
+      error: "انتهى الموعد العالمي المحدد للامتحان وتم تسليمه تلقائياً.",
     };
   }
 
@@ -275,7 +324,8 @@ export async function finalizeAndGradeAttempt(
   }
 
   const now = new Date();
-  const dueMs = new Date(attempt.serverDueTime).getTime();
+  const effectiveDueTime = getEffectiveDueTime(attempt);
+  const dueMs = effectiveDueTime.getTime();
   const serverExpired = now.getTime() > dueMs;
   const expiredBeyondGrace = now.getTime() > dueMs + 10_000;
 
@@ -364,7 +414,8 @@ export async function getExamAttemptReview(attemptId: string, userId: string) {
   }
 
   const now = new Date();
-  const isTimeExpired = now > new Date(attempt.serverDueTime);
+  const effectiveDueTime = getEffectiveDueTime(attempt);
+  const isTimeExpired = now >= effectiveDueTime;
 
   // إذا كانت المحاولة ما زالت IN_PROGRESS ولكن وقت السيرفر انتهى، نسلمها فوراً
   if (attempt.status === "IN_PROGRESS" && isTimeExpired) {
@@ -466,6 +517,8 @@ export async function getExamAttemptReview(attemptId: string, userId: string) {
     examTitle: attempt.exam.title,
     subjectName: attempt.exam.subject?.name || "المادة",
     durationMinutes: attempt.exam.durationMinutes,
+    windowStartTime: attempt.exam.windowStartTime,
+    windowEndTime: attempt.exam.windowEndTime,
     totalMarks,
     passMarks: Number(attempt.exam.passMarks),
     score,

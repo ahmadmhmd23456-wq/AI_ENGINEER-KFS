@@ -28,6 +28,31 @@ import {
 } from "@/lib/sound";
 import { formatDurationArabic, formatDurationCompact } from "@/lib/video-helper";
 
+function formatCairoClock(value: string | Date): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "—";
+  try {
+    return new Intl.DateTimeFormat("ar-EG", {
+      timeZone: "Africa/Cairo",
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(date);
+  } catch {
+    return date.toLocaleString("ar-EG");
+  }
+}
+
+function formatCountdownMs(ms: number): string {
+  const totalSecs = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSecs / 3600);
+  const m = Math.floor((totalSecs % 3600) / 60);
+  const s = totalSecs % 60;
+  if (h > 0) {
+    return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+  }
+  return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+}
+
 export default function SubjectContentPage({
   params,
 }: {
@@ -41,6 +66,8 @@ export default function SubjectContentPage({
   const [subject, setSubject] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
+  const [syncedNowMs, setSyncedNowMs] = useState(() => Date.now());
 
   // التبويب النشط: فيديوهات | ملفات | امتحانات
   const [activeTab, setActiveTab] = useState<"VIDEOS" | "FILES" | "EXAMS">("VIDEOS");
@@ -65,6 +92,14 @@ export default function SubjectContentPage({
         if (data.error) {
           setError(data.error);
         } else {
+          if (data.serverNow) {
+            const serverMs = Date.parse(data.serverNow);
+            if (Number.isFinite(serverMs)) {
+              const offset = serverMs - Date.now();
+              setServerOffsetMs(offset);
+              setSyncedNowMs(Date.now() + offset);
+            }
+          }
           setSubject(data);
           // اختيار أول فيديو تلقائياً للمعاينة
           const firstVideo = data.lessons?.[0]?.videos?.[0];
@@ -89,6 +124,15 @@ export default function SubjectContentPage({
       controller.abort();
     };
   }, [subjectId, router]);
+
+  useEffect(() => {
+    if (activeTab !== "EXAMS") return;
+    setSyncedNowMs(Date.now() + serverOffsetMs);
+    const ticker = setInterval(() => {
+      setSyncedNowMs(Date.now() + serverOffsetMs);
+    }, 1000);
+    return () => clearInterval(ticker);
+  }, [activeTab, serverOffsetMs]);
 
   if (loading) {
     return (
@@ -364,6 +408,10 @@ export default function SubjectContentPage({
             const attempt = exam.attempts?.[0];
             const isCompleted = attempt && (attempt.status === "SUBMITTED" || attempt.status === "TIMED_OUT");
             const isInProgress = attempt && attempt.status === "IN_PROGRESS";
+            const startMs = Date.parse(exam.windowStartTime);
+            const endMs = Date.parse(exam.windowEndTime);
+            const hasNotStarted = Number.isFinite(startMs) && syncedNowMs < startMs;
+            const hasEnded = Number.isFinite(endMs) && syncedNowMs >= endMs;
 
             return (
               <div
@@ -386,30 +434,45 @@ export default function SubjectContentPage({
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                           الدرجة: {attempt.score} من {exam.totalMarks}
                         </span>
-                      ) : isInProgress ? (
+                      ) : isInProgress && !hasEnded ? (
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 animate-pulse">
                           المحاولة جارية الآن
                         </span>
+                      ) : hasNotStarted ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-500/15 text-blue-300 border border-blue-500/30 font-mono">
+                          يفتح خلال {formatCountdownMs(startMs - syncedNowMs)}
+                        </span>
+                      ) : hasEnded ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-500/15 text-red-300 border border-red-500/30">
+                          انتهى الموعد العالمي
+                        </span>
                       ) : (
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-slate-300">
-                          لم تبدأ بعد
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono">
+                          متاح الآن · متبقي {formatCountdownMs(endMs - syncedNowMs)}
                         </span>
                       )}
                     </div>
 
                     <p className="text-xs text-slate-400 leading-relaxed max-w-2xl">
-                      {exam.description || "اختبار تفاعلي بنظام السحب العشوائي من بنك الأسئلة ومؤقت سيرفري."}
+                      {exam.description || "اختبار متزامن بالساعة العالمية بنظام السحب العشوائي؛ يُغلق تلقائياً لدى جميع الطلاب في موعد الإغلاق المحدد."}
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 pt-1">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 pt-1">
+                      <div className="flex items-center gap-1.5 text-emerald-300">
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>
+                          يبدأ: {formatCairoClock(exam.windowStartTime)} ← يغلق للجميع: {formatCairoClock(exam.windowEndTime)}
+                        </span>
+                      </div>
+                      <span>•</span>
                       <div className="flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5 text-blue-400" />
-                        <span>المدة: {exam.durationMinutes} دقيقة</span>
+                        <span>نطاق الموعد: {exam.durationMinutes} دقيقة</span>
                       </div>
                       <span>•</span>
                       <div className="flex items-center gap-1.5">
                         <FileQuestion className="w-3.5 h-3.5 text-indigo-400" />
-                        <span>{exam.questionsToSelect} أسئلة عشوائية من البنك</span>
+                        <span>{exam.questionsToSelect} أسئلة عشوائية</span>
                       </div>
                     </div>
                   </div>
@@ -425,6 +488,22 @@ export default function SubjectContentPage({
                       <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                       <span>تم تسليم الامتحان</span>
                     </button>
+                  ) : hasNotStarted ? (
+                    <button
+                      disabled
+                      className="py-2.5 px-5 bg-slate-800/80 text-slate-400 border border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
+                    >
+                      <Clock className="w-4 h-4 text-blue-400" />
+                      <span>في انتظار موعد البدء</span>
+                    </button>
+                  ) : hasEnded && !isInProgress ? (
+                    <button
+                      disabled
+                      className="py-2.5 px-5 bg-slate-800/80 text-slate-400 border border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
+                    >
+                      <AlertCircle className="w-4 h-4 text-red-400" />
+                      <span>انتهى وقت الامتحان</span>
+                    </button>
                   ) : (
                     <button
                       onClick={() => {
@@ -435,7 +514,13 @@ export default function SubjectContentPage({
                       className="py-2.5 px-6 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-600/25 whitespace-nowrap hover:scale-105 active:scale-95"
                     >
                       <Play className="w-4 h-4" />
-                      <span>{isInProgress ? "استئناف الامتحان" : "بدء الامتحان الآن"}</span>
+                      <span>
+                        {isInProgress && hasEnded
+                          ? "عرض النتيجة النهائية"
+                          : isInProgress
+                          ? "استئناف الامتحان"
+                          : "بدء الامتحان الآن"}
+                      </span>
                     </button>
                   )}
                 </div>
