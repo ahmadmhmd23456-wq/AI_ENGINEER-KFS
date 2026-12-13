@@ -41,7 +41,7 @@ import {
   Calculator,
   Calendar,
 } from "lucide-react";
-import { playCyberClick, playCyberHover, playSuccessChime } from "@/lib/sound";
+import { playCyberClick, playSuccessChime } from "@/lib/sound";
 import { AI_STICKERS, REACTION_EMOJIS, getStickerById } from "@/lib/ai-stickers";
 import LatexRenderer from "@/components/common/LatexRenderer";
 

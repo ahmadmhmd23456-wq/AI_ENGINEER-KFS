@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { CreditCard, CheckCircle2, Clock, AlertCircle, RefreshCw } from "lucide-react";
+import { CreditCard, RefreshCw } from "lucide-react";
 
 export default function StudentPurchasesPage() {
   const [purchases, setPurchases] = useState<any[]>([]);

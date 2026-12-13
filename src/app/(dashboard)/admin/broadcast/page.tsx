@@ -3,9 +3,6 @@
 import React, { useState, useEffect } from "react";
 import {
   Send,
-  Users,
-  BookOpen,
-  GraduationCap,
   MessageCircle,
   CheckCircle2,
   AlertCircle,

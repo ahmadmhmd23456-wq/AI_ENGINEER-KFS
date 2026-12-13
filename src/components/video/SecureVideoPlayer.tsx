@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { Play, Pause, Volume2, Shield, AlertCircle, RefreshCw, ShieldAlert, Lock, EyeOff } from "lucide-react";
+import { Shield, AlertCircle, RefreshCw, ShieldAlert, EyeOff } from "lucide-react";
 
 interface SecureVideoPlayerProps {
   videoId: string;
@@ -22,7 +22,6 @@ export default function SecureVideoPlayer({
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [lastPosition, setLastPosition] = useState(0);
 
   // حماية الفيديو من التصوير والتسجيل
   const [isPrivacyShielded, setIsPrivacyShielded] = useState(false);
@@ -58,7 +57,6 @@ export default function SecureVideoPlayer({
           setError(data.error);
         } else {
           setSignedUrl(data.signedUrl);
-          setLastPosition(data.lastPositionSeconds || 0);
         }
         setLoading(false);
       })

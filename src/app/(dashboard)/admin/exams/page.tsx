@@ -7,14 +7,10 @@ import {
   Clock,
   Trophy,
   CheckCircle2,
-  Users,
-  ShieldAlert,
-  Search,
   BookOpen,
   Calendar,
   X,
   UploadCloud,
-  FileSpreadsheet,
   FileText,
   Sparkles,
   RefreshCw,
@@ -518,6 +514,12 @@ export default function AdminExamsPage() {
       {/* قسم 1: بطاقات الامتحانات (مرتبة رأسياً تحت بعضها) */}
       {activeTab === "EXAMS" && (
         <div className="space-y-4">
+          {loading && exams.length === 0 && (
+            <div className="bg-slate-900/70 border border-slate-800 rounded-3xl p-8 flex items-center justify-center gap-2 text-xs text-slate-400">
+              <RefreshCw className="w-4 h-4 animate-spin text-blue-400" />
+              <span>جاري تحميل الامتحانات...</span>
+            </div>
+          )}
           {exams.map((exam, idx) => {
             const attemptsCount = exam.attempts?.length || 0;
             const scores = exam.attempts?.map((a: any) => Number(a.score)) || [];

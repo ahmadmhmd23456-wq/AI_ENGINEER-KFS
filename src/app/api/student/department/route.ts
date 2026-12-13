@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { NO_STORE_HEADERS, requireAuth } from "@/lib/auth-guard";
+import { NO_STORE_HEADERS, requireAdmin, requireAuth } from "@/lib/auth-guard";
 
 const DEPARTMENTS = [
   {
@@ -82,42 +80,39 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
-    const role = (session?.user as any)?.role;
+    const { error, user: adminUser } = await requireAdmin();
+    if (error || !adminUser) return error!;
 
-    if (!userId) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-    }
-
-    if (role !== "ADMIN") {
-      return NextResponse.json(
-        { error: "غير مسموح — لا يمكن تغيير القسم الهندسي إلا من خلال الأدمن." },
-        { status: 403 }
-      );
-    }
-
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
     const { department, targetUserId } = body;
 
     const allowedDepts = [...DEPARTMENTS.map((d) => d.id), "GENERAL"];
     if (!allowedDepts.includes(department)) {
-      return NextResponse.json({ error: "القسم المحدد غير صالح" }, { status: 400 });
+      return NextResponse.json(
+        { error: "القسم المحدد غير صالح" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
     }
 
     const updatedUser = await prisma.user.update({
-      where: { id: targetUserId || userId },
+      where: { id: targetUserId || adminUser.id },
       data: { department },
       select: { id: true, department: true }
     });
 
-    return NextResponse.json({
-      success: true,
-      department: updatedUser.department,
-      departmentInfo: DEPARTMENTS.find((d) => d.id === department) || null
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        department: updatedUser.department,
+        departmentInfo: DEPARTMENTS.find((d) => d.id === department) || null
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("Department POST error:", error);
-    return NextResponse.json({ error: "فشل حفظ القسم" }, { status: 500 });
+    return NextResponse.json(
+      { error: "فشل حفظ القسم" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

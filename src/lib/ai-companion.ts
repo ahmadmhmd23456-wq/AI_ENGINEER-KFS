@@ -1,6 +1,6 @@
 import prisma from "./prisma";
 import { encryptForUser, decryptForUser } from "./ai-crypto";
-import { sendWhatsAppMessage, sendWhatsAppAlertToAdmin, formatEgyptianPhone } from "./whatsapp";
+import { sendWhatsAppMessage, sendWhatsAppAlertToAdmin } from "./whatsapp";
 import { formatDurationArabic } from "./video-helper";
 import { AI_STICKERS, STICKER_MAP } from "./ai-stickers";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { FileText, Shield, AlertCircle, RefreshCw, Lock, Eye } from "lucide-react";
+import { FileText, RefreshCw, Lock, Eye } from "lucide-react";
 
 interface SecurePdfViewerProps {
   fileId: string;

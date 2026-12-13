@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, Suspense } from "react";
 import { signIn } from "next-auth/react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   ShieldCheck,
   BookOpen,
@@ -10,12 +10,9 @@ import {
   CheckCircle2,
   Lock,
   ArrowLeft,
-  Smartphone,
-  UserCheck,
   UserPlus,
   LogIn,
   AlertCircle,
-  Sparkles,
 } from "lucide-react";
 import { getDeviceFingerprint, DeviceInfo } from "@/lib/fingerprint";
 import { playCyberHover, playCyberClick, playSuccessChime, playTargetLock } from "@/lib/sound";
@@ -29,7 +26,6 @@ const DEPARTMENT_OPTIONS = [
 ];
 
 function LoginForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const errorParam = searchParams.get("error");
   const modeParam = searchParams.get("mode");

@@ -6,7 +6,6 @@ import {
   User,
   Shield,
   Key,
-  Smartphone,
   CheckCircle2,
   AlertCircle,
   GraduationCap,

@@ -17,7 +17,7 @@ import {
 import { getDeviceFingerprint } from "@/lib/fingerprint";
 
 export default function OnboardingPage() {
-  const { data: session, status } = useSession();
+  const { data: session } = useSession();
   const router = useRouter();
 
   const [step, setStep] = useState<1 | 2 | 3>(1); // 1: Name & Phone, 2: OTP, 3: Academic Level

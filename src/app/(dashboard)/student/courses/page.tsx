@@ -5,12 +5,9 @@ import { useRouter } from "next/navigation";
 import {
   BookOpen,
   Lock,
-  Unlock,
   CheckCircle2,
-  CreditCard,
   Smartphone,
   Zap,
-  ArrowRight,
   ArrowLeft,
   RefreshCw,
   X,
@@ -19,14 +16,11 @@ import {
   FileQuestion,
   FileText,
   Sparkles,
-  Heart,
   Cpu,
   Bot,
   Compass,
   Building2,
   Check,
-  Layers,
-  Settings2,
   Copy,
   MessageCircle,
   Calendar,
@@ -453,7 +447,6 @@ export default function StudentCoursesPage() {
 
         {termSubjects.map((sub: any, index: number) => {
           const isUnlocked = sub.isPurchased;
-          const scrollDelay = index === 0 ? "fox-delay-75" : index === 1 ? "fox-delay-150" : index === 2 ? "fox-delay-200" : index === 3 ? "fox-delay-250" : "fox-delay-300";
           return (
             <div
               key={sub.id}

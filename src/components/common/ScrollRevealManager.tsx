@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { playScrollSwoosh } from "@/lib/sound";
 
 export default function ScrollRevealManager() {
   const pathname = usePathname();
@@ -94,22 +93,8 @@ export default function ScrollRevealManager() {
 
     mutationObserver.observe(document.body, { childList: true, subtree: true });
 
-    // Scroll listener for aerodynamic swoosh sound effect when moving screen
-    let lastScrollY = window.scrollY;
-    const handleScroll = () => {
-      const currentScrollY = window.scrollY;
-      const diff = Math.abs(currentScrollY - lastScrollY);
-      if (diff > 80 && currentScrollY > 40) {
-        playScrollSwoosh();
-        lastScrollY = currentScrollY;
-      }
-    };
-
-    window.addEventListener("scroll", handleScroll, { passive: true });
-
     return () => {
       clearTimeout(timer);
-      window.removeEventListener("scroll", handleScroll);
       if (activeObserver) activeObserver.disconnect();
       if (mutationObserver) mutationObserver.disconnect();
     };

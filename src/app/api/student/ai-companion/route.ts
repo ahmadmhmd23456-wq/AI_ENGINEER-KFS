@@ -13,7 +13,6 @@ import {
   extractFirstName,
 } from "@/lib/ai-companion";
 import { STICKER_MAP } from "@/lib/ai-stickers";
-import { formatDurationArabic } from "@/lib/video-helper";
 
 export const maxDuration = 60;
 

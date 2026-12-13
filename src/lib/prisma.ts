@@ -3,10 +3,12 @@ import { PrismaNeon } from "@prisma/adapter-neon";
 import { PrismaClient } from "@prisma/client";
 import ws from "ws";
 
-// Enable WebSocket support in Node.js runtime
+// Enable WebSocket support in Node.js runtime; restrict TLS bypass strictly to local Windows dev
 if (typeof window === "undefined") {
   neonConfig.webSocketConstructor = ws;
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+  if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) {
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+  }
 }
 
 const globalForPrisma = globalThis as unknown as {

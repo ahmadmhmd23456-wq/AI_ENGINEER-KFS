@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowRight,
-  BookOpen,
   Calendar,
   RefreshCw,
   MessageCircle,

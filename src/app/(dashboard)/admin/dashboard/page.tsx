@@ -12,7 +12,6 @@ import {
   AlertTriangle,
   RefreshCw,
   Clock,
-  CheckCircle,
   Video,
   Bot,
   Sparkles,

@@ -2,18 +2,14 @@
 
 import React, { useState, useEffect } from "react";
 import {
-  ShieldAlert,
   Unlock,
   CheckCircle2,
   AlertTriangle,
   Phone,
   Mail,
   Smartphone,
-  Globe,
-  Clock,
   RefreshCw,
   X,
-  FileText,
 } from "lucide-react";
 
 export default function LockedAccountsPage() {

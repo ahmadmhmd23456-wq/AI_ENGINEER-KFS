@@ -16,19 +16,15 @@ import {
   HelpCircle,
   Trophy,
   ArrowRight,
-  Lightbulb,
   Printer,
   Sparkles,
   Check,
   X,
   Filter,
   Lock,
-  ShieldCheck,
-  EyeOff,
 } from "lucide-react";
 import {
   playCyberClick,
-  playCyberHover,
   playTargetLock,
   playSuccessChime,
 } from "@/lib/sound";
@@ -70,7 +66,6 @@ export default function StudentExamPage({
   const attemptIdRef = useRef<string | null>(null);
   attemptIdRef.current = attemptId;
   const clientTargetEndTimeRef = useRef<number | null>(null);
-  const lastViolationAtRef = useRef<number>(0);
   const forcedSubmitRef = useRef<boolean>(false);
 
   // النتيجة النهائية

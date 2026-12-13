@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Lock, ArrowRight, ShieldCheck, CheckCircle2, AlertCircle, ArrowLeft } from "lucide-react";
+import { ArrowRight, ShieldCheck, CheckCircle2, AlertCircle, ArrowLeft } from "lucide-react";
 
 export default function ForgotPasswordPage() {
   const [step, setStep] = useState<"REQUEST" | "VERIFY" | "SUCCESS">("REQUEST");
