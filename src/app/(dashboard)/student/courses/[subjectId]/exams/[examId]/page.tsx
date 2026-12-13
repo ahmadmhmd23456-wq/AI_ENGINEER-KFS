@@ -1094,6 +1094,8 @@ export default function StudentExamPage({
   const answeredCount = Object.keys(answers).length;
   const studentName = session?.user?.name || "طالب هندسة";
   const studentPhone = (session?.user as any)?.phone || "01000000000";
+  const isLastMinute = remainingSeconds <= 60;
+  const closingClockText = formatGlobalClosingClock(serverDueTime);
 
   return (
     <div
@@ -1202,17 +1204,17 @@ export default function StudentExamPage({
         <div className="flex items-center gap-2">
           <div
             className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl font-mono text-sm font-bold border transition-all ${
-              remainingSeconds <= 300
-                ? "bg-red-500/20 text-red-400 border-red-500/40 animate-pulse"
+              isLastMinute
+                ? "bg-red-600/25 text-red-300 border-red-500/60 shadow-lg shadow-red-600/20 animate-pulse"
                 : "bg-slate-950 text-white border-slate-800"
             }`}
           >
-            <Clock className="w-4 h-4 text-blue-400" />
+            <Clock className={`w-4 h-4 ${isLastMinute ? "text-red-400" : "text-blue-400"}`} />
             <span dir="ltr">{formatTime(remainingSeconds)}</span>
           </div>
-          {formatGlobalClosingClock(serverDueTime) && (
+          {closingClockText && (
             <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300">
-              يغلق للجميع: {formatGlobalClosingClock(serverDueTime)}
+              يغلق للجميع: {closingClockText}
             </span>
           )}
         </div>
@@ -1254,13 +1256,57 @@ export default function StudentExamPage({
         </div>
       )}
 
-      {/* منطقة ورقة الأسئلة (مع التعتيم التلقائي وشبكة العلامات المائية لحماية الأسئلة) */}
+      {/* منطقة ورقة الأسئلة (مع المؤقت المباشر أمام الطالب والتعتيم التلقائي وشبكة العلامات المائية) */}
       <main
         ref={examPaperRef}
-        className={`flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 my-auto transition-all duration-150 ${
+        className={`flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 my-auto space-y-4 transition-all duration-150 ${
           isScreenProtected ? "opacity-0 blur-2xl pointer-events-none" : ""
         }`}
       >
+        {/* تايمر واضح ومباشر أمام الطالب يقلب للأحمر عند الدخول في آخر دقيقة */}
+        <div
+          className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-all ${
+            isLastMinute
+              ? "bg-red-950/60 border-red-500/60 text-red-100 shadow-lg shadow-red-600/20 animate-pulse"
+              : "bg-slate-900/90 border-slate-800 text-slate-200"
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+                isLastMinute
+                  ? "bg-red-500/20 border-red-500/40 text-red-300"
+                  : "bg-blue-500/10 border-blue-500/20 text-blue-400"
+              }`}
+            >
+              <Clock className="w-4 h-4" />
+            </div>
+            <div>
+              <div className={`text-xs font-bold ${isLastMinute ? "text-red-300" : "text-white"}`}>
+                {isLastMinute
+                  ? "انتبه! متبقي أقل من دقيقة على إغلاق الامتحان"
+                  : "الوقت المتبقي قبل إغلاق الامتحان"}
+              </div>
+              {closingClockText && (
+                <div className={`text-[11px] ${isLastMinute ? "text-red-200/90" : "text-slate-400"}`}>
+                  يُغلق الامتحان تلقائياً للجميع في الساعة {closingClockText}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div
+            className={`px-4 py-1.5 rounded-xl font-mono text-lg sm:text-xl font-black tabular-nums border ${
+              isLastMinute
+                ? "bg-red-600 text-white border-red-400 shadow-md shadow-red-600/30"
+                : "bg-slate-950 text-white border-slate-800"
+            }`}
+            dir="ltr"
+          >
+            {formatTime(remainingSeconds)}
+          </div>
+        </div>
+
         {currentQuestion && (
           <div
             ref={paperCardRef}

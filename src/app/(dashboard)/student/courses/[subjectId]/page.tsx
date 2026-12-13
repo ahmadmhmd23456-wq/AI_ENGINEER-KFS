@@ -411,6 +411,8 @@ export default function SubjectContentPage({
             const endMs = Date.parse(exam.windowEndTime);
             const hasNotStarted = Number.isFinite(startMs) && syncedNowMs < startMs;
             const hasEnded = Number.isFinite(endMs) && syncedNowMs >= endMs;
+            const remainingMs = Number.isFinite(endMs) ? Math.max(0, endMs - syncedNowMs) : 0;
+            const isLastMinute = !hasNotStarted && !hasEnded && remainingMs <= 60_000;
 
             return (
               <div
@@ -433,10 +435,6 @@ export default function SubjectContentPage({
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                           الدرجة: {attempt.score} من {exam.totalMarks}
                         </span>
-                      ) : isInProgress && !hasEnded ? (
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 animate-pulse">
-                          المحاولة جارية الآن
-                        </span>
                       ) : hasNotStarted ? (
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-500/15 text-blue-300 border border-blue-500/30 font-mono">
                           يفتح خلال {formatCountdownMs(startMs - syncedNowMs)}
@@ -446,9 +444,27 @@ export default function SubjectContentPage({
                           انتهى الموعد العالمي
                         </span>
                       ) : (
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono">
-                          متاح الآن · متبقي {formatCountdownMs(endMs - syncedNowMs)}
-                        </span>
+                        <>
+                          {isInProgress && (
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                              المحاولة جارية الآن
+                            </span>
+                          )}
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-bold border font-mono inline-flex items-center gap-1.5 ${
+                              isLastMinute
+                                ? "bg-red-600/25 text-red-300 border-red-500/60 animate-pulse"
+                                : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                            }`}
+                          >
+                            <Clock className="w-3 h-3" />
+                            <span>
+                              {isLastMinute
+                                ? `باقي أقل من دقيقة (${formatCountdownMs(remainingMs)})`
+                                : `باقي على الإغلاق: ${formatCountdownMs(remainingMs)}`}
+                            </span>
+                          </span>
+                        </>
                       )}
                     </div>
 
