@@ -344,12 +344,16 @@ export default function StudentExamPage({
         return;
       }
 
-      // 3. منع الطباعة (Ctrl+P / Cmd+P) وحفظ الصفحة (Ctrl+S) وعرض المصدر (Ctrl+U) والنسخ والقص
+      // 3. منع الطباعة (Ctrl+P / Cmd+P) وحفظ الصفحة (Ctrl+S) وعرض المصدر (Ctrl+U) والنسخ والقص وتحديد الكل
       if (isCtrlOrMeta && ["p", "s", "u", "c", "x", "a"].includes(key)) {
         e.preventDefault();
         e.stopPropagation();
-        if (key === "p" || key === "s") {
-          forceSubmitOnViolation("محاولة طباعة أو حفظ ورقة الامتحان", true);
+        clearClipboardSafely();
+        try {
+          window.getSelection()?.removeAllRanges();
+        } catch {}
+        if (["p", "s", "c", "x"].includes(key)) {
+          forceSubmitOnViolation("محاولة نسخ أو طباعة أو حفظ سؤال الامتحان", true);
         }
         return;
       }
@@ -371,16 +375,41 @@ export default function StudentExamPage({
       forceSubmitOnViolation("محاولة طباعة ورقة الامتحان", true);
     };
 
-    const handleContextMenu = (e: MouseEvent) => e.preventDefault();
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {}
+    };
+    const handleSelectStart = (e: Event) => {
+      e.preventDefault();
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {}
+    };
+    const handleSelectionChange = () => {
+      const sel = window.getSelection();
+      if (sel && sel.toString().trim().length > 0) {
+        sel.removeAllRanges();
+      }
+    };
     const handleCopy = (e: ClipboardEvent) => {
       e.preventDefault();
-      e.clipboardData?.setData("text/plain", "النسخ محظور أثناء الامتحان");
+      e.clipboardData?.setData("text/plain", "النسخ محظور أثناء الامتحان - منصة هندسة التعليمية");
+      clearClipboardSafely();
+      forceSubmitOnViolation("محاولة نسخ نص سؤال الامتحان (Copy)", true);
     };
-    const handleCut = (e: ClipboardEvent) => e.preventDefault();
+    const handleCut = (e: ClipboardEvent) => {
+      e.preventDefault();
+      clearClipboardSafely();
+      forceSubmitOnViolation("محاولة قص نص سؤال الامتحان (Cut)", true);
+    };
     const handlePaste = (e: ClipboardEvent) => e.preventDefault();
     const handleDragStart = (e: DragEvent) => e.preventDefault();
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    document.addEventListener("selectstart", handleSelectStart, true);
+    document.addEventListener("selectionchange", handleSelectionChange);
     window.addEventListener("blur", handleWindowBlur);
     window.addEventListener("focus", handleWindowFocus);
     window.addEventListener("pagehide", handlePageHide);
@@ -397,6 +426,8 @@ export default function StudentExamPage({
     return () => {
       if (blurSubmitTimer) clearTimeout(blurSubmitTimer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      document.removeEventListener("selectstart", handleSelectStart, true);
+      document.removeEventListener("selectionchange", handleSelectionChange);
       window.removeEventListener("blur", handleWindowBlur);
       window.removeEventListener("focus", handleWindowFocus);
       window.removeEventListener("pagehide", handlePageHide);
@@ -412,9 +443,15 @@ export default function StudentExamPage({
     };
   }, [attemptId, isFinished, examId, router]);
 
-  // 3.5 حماية شاشة المراجعة بعد التسليم من تصوير الأسئلة (سكرين شوت / نسخ / أدوات المطورين)
+  // 3.5 حماية شاشة المراجعة بعد التسليم من تصوير الأسئلة (سكرين شوت / نسخ / تحديد / أدوات المطورين)
   useEffect(() => {
     if (!isFinished) return;
+
+    const clearSelection = () => {
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {}
+    };
 
     const handleReviewGuardKey = (e: KeyboardEvent) => {
       const key = (e.key || "").toLowerCase();
@@ -430,6 +467,7 @@ export default function StudentExamPage({
       ) {
         e.preventDefault();
         e.stopPropagation();
+        clearSelection();
         try {
           navigator.clipboard
             ?.writeText("غير مسموح بتصوير أو نسخ أسئلة الامتحان - منصة هندسة التعليمية")
@@ -438,9 +476,33 @@ export default function StudentExamPage({
       }
     };
 
+    const handleReviewCopy = (e: ClipboardEvent) => {
+      e.preventDefault();
+      e.clipboardData?.setData("text/plain", "النسخ محظور - منصة هندسة التعليمية");
+      clearSelection();
+    };
+    const handleReviewSelectStart = (e: Event) => {
+      e.preventDefault();
+      clearSelection();
+    };
+    const handleReviewSelectionChange = () => {
+      const sel = window.getSelection();
+      if (sel && sel.toString().trim().length > 0) {
+        sel.removeAllRanges();
+      }
+    };
+
+    document.addEventListener("selectstart", handleReviewSelectStart, true);
+    document.addEventListener("selectionchange", handleReviewSelectionChange);
+    window.addEventListener("copy", handleReviewCopy);
+    window.addEventListener("cut", handleReviewCopy);
     window.addEventListener("keydown", handleReviewGuardKey, true);
     window.addEventListener("keyup", handleReviewGuardKey, true);
     return () => {
+      document.removeEventListener("selectstart", handleReviewSelectStart, true);
+      document.removeEventListener("selectionchange", handleReviewSelectionChange);
+      window.removeEventListener("copy", handleReviewCopy);
+      window.removeEventListener("cut", handleReviewCopy);
       window.removeEventListener("keydown", handleReviewGuardKey, true);
       window.removeEventListener("keyup", handleReviewGuardKey, true);
     };
@@ -684,7 +746,7 @@ export default function StudentExamPage({
         onCopy={(e) => e.preventDefault()}
         onCut={(e) => e.preventDefault()}
         onDragStart={(e) => e.preventDefault()}
-        className="min-h-screen bg-[#070b14] text-white p-4 sm:p-6 lg:p-8 select-none"
+        className="min-h-screen bg-[#070b14] text-white p-4 sm:p-6 lg:p-8 select-none no-select"
         style={{ WebkitUserSelect: "none", userSelect: "none", WebkitTouchCallout: "none" }}
         dir="rtl"
       >

@@ -11,6 +11,7 @@ import {
   encodeChatPayload,
   decodeChatPayload,
   extractFirstName,
+  isAcademicQuestionMessage,
 } from "@/lib/ai-companion";
 import { STICKER_MAP } from "@/lib/ai-stickers";
 
@@ -198,7 +199,35 @@ export async function POST(req: NextRequest) {
       }
 
       if (!messageText && !userSticker && !validImageDataUrl) {
-        return NextResponse.json({ error: "اكتب رسالة أو ارفع صورة أو اختر استيكر" }, { status: 400 });
+        return NextResponse.json(
+          { error: "اكتب رسالة أو ارفع صورة أو اختر استيكر" },
+          { status: 400, headers: NO_STORE_HEADERS }
+        );
+      }
+
+      // منع الغش: حظر حل الأسئلة أو تحليل الصور عبر هندكس أثناء وجود امتحان جارٍ للطالب
+      if (authUser.role !== "ADMIN" && isAcademicQuestionMessage(messageText, Boolean(validImageDataUrl))) {
+        const now = new Date();
+        const activeAttempt = await prisma.examAttempt.findFirst({
+          where: {
+            userId,
+            status: "IN_PROGRESS",
+            serverDueTime: { gt: now },
+            exam: {
+              windowEndTime: { gt: now },
+            },
+          },
+          select: { id: true, exam: { select: { title: true } } },
+        });
+
+        if (activeAttempt) {
+          return NextResponse.json(
+            {
+              error: `ممنوع استخدام المساعد الذكي لحل الأسئلة أثناء امتحان "${activeAttempt.exam?.title || "جاري"}". أنهِ الامتحان أولاً.`,
+            },
+            { status: 403, headers: NO_STORE_HEADERS }
+          );
+        }
       }
 
       const context = await getStudentLearningContext(userId);

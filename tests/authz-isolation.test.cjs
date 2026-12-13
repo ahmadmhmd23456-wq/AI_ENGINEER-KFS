@@ -583,10 +583,32 @@ const prismaMock = {
   examAttempt: {
     findUnique: async ({ where }) => attempts[where.id] || null,
     findFirst: async ({ where }) => {
-      const a = attempts[where.id];
-      if (!a) return null;
-      if (where.userId && a.userId !== where.userId) return null;
-      return a;
+      if (where?.id) {
+        const a = attempts[where.id];
+        if (!a) return null;
+        if (where.userId && a.userId !== where.userId) return null;
+        return a;
+      }
+      const nowMs = Date.now();
+      return (
+        Object.values(attempts).find((a) => {
+          if (where?.userId && a.userId !== where.userId) return false;
+          if (where?.status && a.status !== where.status) return false;
+          if (where?.serverDueTime?.gt && new Date(a.serverDueTime).getTime() <= new Date(where.serverDueTime.gt).getTime()) {
+            return false;
+          }
+          if (
+            where?.exam?.windowEndTime?.gt &&
+            a.exam?.windowEndTime &&
+            new Date(a.exam.windowEndTime).getTime() <= new Date(where.exam.windowEndTime.gt).getTime()
+          ) {
+            return false;
+          }
+          if (where?.examId && a.examId !== where.examId) return false;
+          void nowMs;
+          return true;
+        }) || null
+      );
     },
     create: async ({ data }) => {
       const id = "att_new_" + Object.keys(attempts).length;
@@ -1310,6 +1332,18 @@ test("AI key parser deduplicates multi-keys and summary mode requires auth & ski
   mockSession = null;
   const unauthRes = await studentAiRoute.GET(makeReq("/api/student/ai-companion?mode=summary"));
   assert.equal(unauthRes.status, 401);
+
+  // Student with active IN_PROGRESS exam cannot ask Handex AI academic questions
+  mockSession = { user: { id: "student_sub", role: "STUDENT", status: "ACTIVE" } };
+  const activeCheatRes = await studentAiRoute.POST(
+    makeReq("/api/student/ai-companion", "POST", {
+      action: "CHAT",
+      message: "Solve y'' - 5y' + 6y = 0, A) e^(2x) B) 2e^(3x)",
+    })
+  );
+  assert.equal(activeCheatRes.status, 403);
+  const activeCheatData = await activeCheatRes.json();
+  assert.match(activeCheatData.error, /ممنوع استخدام المساعد الذكي/);
 });
 
 test("Full PDF splitter chunks multi-page PDFs safely and bank import deduplicates questions", async () => {
