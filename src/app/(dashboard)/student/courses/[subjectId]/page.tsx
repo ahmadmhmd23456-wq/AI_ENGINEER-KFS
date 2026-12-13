@@ -493,16 +493,28 @@ export default function SubjectContentPage({
                   </div>
                 </div>
 
-                {/* زر البدء أو الاستئناف */}
+                {/* زر البدء أو الاستئناف أو مراجعة الإجابات بعد انتهاء الوقت */}
                 <div className="flex-shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-slate-800">
                   {isCompleted ? (
-                    <button
-                      disabled
-                      className="py-2.5 px-5 bg-slate-800 text-slate-400 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed"
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                      <span>تم تسليم الامتحان</span>
-                    </button>
+                    hasEnded ? (
+                      <button
+                        onClick={() => {
+                          router.push(`/student/courses/${subject.id}/exams/${exam.id}`);
+                        }}
+                        className="py-2.5 px-5 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/35 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all whitespace-nowrap"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>مراجعة الإجابات والنتيجة</span>
+                      </button>
+                    ) : (
+                      <button
+                        disabled
+                        className="py-2.5 px-5 bg-slate-800 text-slate-300 border border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
+                      >
+                        <Clock className="w-4 h-4 text-amber-400" />
+                        <span>تم التسليم · الإجابات بعد انتهاء الوقت</span>
+                      </button>
+                    )
                   ) : hasNotStarted ? (
                     <button
                       disabled

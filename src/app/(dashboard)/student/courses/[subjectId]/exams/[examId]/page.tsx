@@ -122,19 +122,38 @@ export default function StudentExamPage({
       });
   }, [examId]);
 
-  // جلب المراجعة التفصيلية إذا كانت المحاولة منتهية ولم يتم تحميل تفاصيل الأسئلة بعد
+  // جلب المراجعة التفصيلية إذا كانت المحاولة منتهية، وإعادة فتحها تلقائياً بمجرد انتهاء الموعد العالمي
+  const reloadExamReview = () => {
+    fetch(`/api/exams/review?examId=${examId}`)
+      .then((res) => res.json())
+      .then((rev) => {
+        if (rev && !rev.error) {
+          setResultData(rev);
+        }
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     if (isFinished && resultData && !resultData.reviewQuestions) {
-      fetch(`/api/exams/review?examId=${examId}`)
-        .then((res) => res.json())
-        .then((rev) => {
-          if (rev && !rev.error) {
-            setResultData(rev);
-          }
-        })
-        .catch(() => {});
+      reloadExamReview();
     }
   }, [isFinished, resultData, examId]);
+
+  useEffect(() => {
+    if (!isFinished || !resultData?.reviewLocked || !resultData?.reviewLockedUntil) return;
+    const unlockAtMs = Date.parse(resultData.reviewLockedUntil);
+    if (!Number.isFinite(unlockAtMs)) return;
+
+    const delayMs = Math.max(1000, unlockAtMs - Date.now() + 1500);
+    if (delayMs > 24 * 60 * 60 * 1000) return;
+
+    const timer = setTimeout(() => {
+      reloadExamReview();
+    }, delayMs);
+
+    return () => clearTimeout(timer);
+  }, [isFinished, resultData?.reviewLocked, resultData?.reviewLockedUntil, examId]);
 
   // 2. إدارة المؤقت السيرفري باستخدام ساعة متزايدة ومزامنة دورية مع الخادم
   useEffect(() => {
@@ -938,9 +957,17 @@ export default function StudentExamPage({
               </p>
               {resultData.reviewLockedUntil && (
                 <p className="text-xs font-mono text-blue-300">
-                  موعد فتح المراجعة للجميع: {new Intl.DateTimeFormat("ar-EG", { timeZone: "Africa/Cairo", dateStyle: "medium", timeStyle: "short" }).format(new Date(resultData.reviewLockedUntil))}
+                  موعد فتح الإجابات والمراجعة للجميع: {new Intl.DateTimeFormat("ar-EG", { timeZone: "Africa/Cairo", dateStyle: "medium", timeStyle: "short" }).format(new Date(resultData.reviewLockedUntil))}
                 </p>
               )}
+              <button
+                type="button"
+                onClick={reloadExamReview}
+                className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/35 text-xs font-bold transition-all"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>تحديث حالة المراجعة</span>
+              </button>
             </div>
           ) : (
           <>
@@ -1070,6 +1097,7 @@ export default function StudentExamPage({
                       {q.options?.map((opt: any) => {
                         const isStudentChoice = opt.isSelected;
                         const isStudentCorrect = isStudentChoice && q.isCorrect;
+                        const isModelAnswer = !!opt.isCorrectOption;
 
                         let cardStyle = "bg-slate-950/40 border-slate-800/80 text-slate-400";
                         let badge = null;
@@ -1090,6 +1118,14 @@ export default function StudentExamPage({
                               <span>إجابتك المختارة (غير صحيحة)</span>
                             </span>
                           );
+                        } else if (isModelAnswer) {
+                          cardStyle = "bg-emerald-950/20 border-emerald-500/40 text-emerald-200 font-semibold";
+                          badge = (
+                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                              <Check className="w-3 h-3 text-emerald-400" />
+                              <span>الإجابة الصحيحة</span>
+                            </span>
+                          );
                         }
 
                         return (
@@ -1100,7 +1136,7 @@ export default function StudentExamPage({
                             <div className="flex items-center gap-3">
                               <div
                                 className={`w-7 h-7 rounded-xl flex items-center justify-center font-mono font-bold text-xs border flex-shrink-0 ${
-                                  isStudentCorrect
+                                  isStudentCorrect || isModelAnswer
                                     ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
                                     : isStudentChoice
                                     ? "bg-red-500/20 text-red-300 border-red-500/40"
@@ -1117,6 +1153,13 @@ export default function StudentExamPage({
                         );
                       })}
                     </div>
+
+                    {q.explanation && (
+                      <div className="mt-3 p-3.5 rounded-2xl bg-blue-950/30 border border-blue-500/25 text-xs text-blue-200 leading-relaxed">
+                        <span className="font-bold text-blue-300 ml-1">التفسير:</span>
+                        <LatexRenderer content={q.explanation} />
+                      </div>
+                    )}
                   </div>
                 );
               })

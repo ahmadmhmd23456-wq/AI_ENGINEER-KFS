@@ -1109,6 +1109,20 @@ test("Exam server timer enforces deadline: expired save closes attempt & submit 
   assert.equal(doubleSubmitRes.status, 200);
   const doubleSubmitData = await doubleSubmitRes.json();
   assert.equal(doubleSubmitData.score, 5, "Already submitted attempt must ignore subsequent submit answers");
+
+  // Once global exam windowEndTime passes, reviewQuestions & model answers unlock
+  exams.exam_window_policy.windowEndTime = new Date(Date.now() - 1000);
+  const unlockedRevRes = await examReviewRoute.GET(
+    makeReq(`/api/exams/review?attemptId=${policyStartData.attemptId}`)
+  );
+  assert.equal(unlockedRevRes.status, 200);
+  const unlockedRev = await unlockedRevRes.json();
+  assert.equal(unlockedRev.reviewLocked, undefined);
+  assert.equal(unlockedRev.reviewQuestions.length, 2);
+  const q1Rev = unlockedRev.reviewQuestions.find((q) => q.id === "q_owned_1");
+  assert.ok(q1Rev.explanation);
+  assert.equal(q1Rev.options.find((o) => o.id === "opt_b").isCorrectOption, true);
+  assert.equal(q1Rev.options.find((o) => o.id === "opt_a").isCorrectOption, false);
 });
 
 test("Exam PDF extraction API enforces Admin-only auth, validates PDF magic bytes, and isolates exam PDF pool", async () => {

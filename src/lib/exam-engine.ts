@@ -579,7 +579,9 @@ export async function getExamAttemptReview(
   let wrongCount = 0;
   let unansweredCount = 0;
 
-  // عدم إرسال مفاتيح الإجابات الصحيحة أو الشرح للمتصفح نهائياً (التصحيح وحفظ النتيجة يتم على السيرفر فقط)
+  const hasWindowClosed = !Number.isFinite(windowEndMs) || now.getTime() >= windowEndMs;
+
+  // عدم إرسال مفاتيح الإجابات الصحيحة أو الشرح للمتصفح قبل انتهاء الموعد العالمي للامتحان للجميع
   const reviewQuestions = assignedQuestions.map((clientQ: any, index: number) => {
     const original: any = questionMap.get(clientQ.id);
     const studentAnswer = submittedAnswers[clientQ.id] || null;
@@ -599,13 +601,19 @@ export async function getExamAttemptReview(
       wrongCount++;
     }
 
-    // إظهار اختيار الطالب فقط دون كشف أي إجابة صحيحة للخيارات الأخرى
+    // إظهار الإجابة الصحيحة والتوضيح فقط بعد انتهاء الموعد العالمي للامتحان للجميع
     const options = (clientQ.options || []).map((opt: any) => {
       const isSelectedByStudent = studentAnswer === opt.id || studentAnswer === opt.text;
+      const isRightOption =
+        hasWindowClosed &&
+        correctAnswer &&
+        (String(opt.id).trim().toLowerCase() === String(correctAnswer).trim().toLowerCase() ||
+          String(opt.text).trim().toLowerCase() === String(correctAnswer).trim().toLowerCase());
       return {
         id: opt.id,
         text: opt.text,
         isSelected: !!isSelectedByStudent,
+        ...(hasWindowClosed ? { isCorrectOption: !!isRightOption } : {}),
       };
     });
 
@@ -613,6 +621,12 @@ export async function getExamAttemptReview(
     const matchedStudentOption = options.find((o: any) => o.isSelected);
     if (matchedStudentOption) {
       studentAnswerText = matchedStudentOption.text;
+    }
+
+    let correctAnswerText: string | undefined;
+    if (hasWindowClosed && correctAnswer) {
+      const matchedCorrectOption = options.find((o: any) => o.isCorrectOption);
+      correctAnswerText = matchedCorrectOption ? matchedCorrectOption.text : String(correctAnswer);
     }
 
     return {
@@ -627,6 +641,8 @@ export async function getExamAttemptReview(
       studentAnswerText,
       isCorrect,
       isAnswered,
+      ...(hasWindowClosed && correctAnswerText ? { correctAnswerText } : {}),
+      ...(hasWindowClosed && original?.explanation ? { explanation: original.explanation } : {}),
     };
   });
 
